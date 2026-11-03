@@ -9,7 +9,7 @@ function normalizeSiteUrl(rawUrl: string): string {
   return withProtocol.replace(/\/+$/, "");
 }
 
-export function getAuthCallbackUrl(): string {
+function getBaseCallbackUrl(): string {
   const configured = normalizeSiteUrl(process.env.NEXT_PUBLIC_SITE_URL ?? "");
   if (configured) {
     return `${configured}/auth/callback`;
@@ -20,4 +20,9 @@ export function getAuthCallbackUrl(): string {
   }
 
   return DEFAULT_LOCAL_CALLBACK;
+}
+
+export function getAuthCallbackUrl(next?: string): string {
+  const base = getBaseCallbackUrl();
+  return next ? `${base}?next=${encodeURIComponent(next)}` : base;
 }

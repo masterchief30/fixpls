@@ -415,6 +415,12 @@ class MockClient {
     exchangeCodeForSession: async () => {
       return { error: null };
     },
+    resetPasswordForEmail: async () => {
+      return { data: {}, error: null };
+    },
+    updateUser: async () => {
+      return { data: { user: this.currentUser }, error: null };
+    },
   };
 
   private _save() {

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { getAuthCallbackUrl } from "@/lib/auth-redirect";
@@ -135,9 +136,19 @@ export function AuthForm({ mode, variant = "default" }: AuthFormProps) {
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="password" className="text-zinc-200">
-              Password
-            </Label>
+            <div className="flex items-center justify-between">
+              <Label htmlFor="password" className="text-zinc-200">
+                Password
+              </Label>
+              {mode === "login" && (
+                <Link
+                  href="/forgot-password"
+                  className="text-xs text-zinc-300 underline-offset-4 hover:text-white hover:underline"
+                >
+                  Forgot password?
+                </Link>
+              )}
+            </div>
             <Input
               id="password"
               type="password"
