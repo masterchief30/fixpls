@@ -209,6 +209,9 @@ export interface Database {
           updated_at: string;
           item_number: number;
           sort_order: number;
+          priority: number;
+          parent_id: string | null;
+          due_date: string | null;
         };
         Insert: {
           id?: string;
@@ -228,6 +231,9 @@ export interface Database {
           updated_at?: string;
           item_number?: number;
           sort_order?: number;
+          priority?: number;
+          parent_id?: string | null;
+          due_date?: string | null;
         };
         Update: {
           id?: string;
@@ -247,6 +253,9 @@ export interface Database {
           updated_at?: string;
           item_number?: number;
           sort_order?: number;
+          priority?: number;
+          parent_id?: string | null;
+          due_date?: string | null;
         };
       };
       item_component_links: {
@@ -326,7 +335,10 @@ export interface Database {
             | "description_change"
             | "owner_company_change"
             | "reporter_update"
-            | "component_change";
+            | "component_change"
+            | "priority_change"
+            | "parent_change"
+            | "due_date_change";
           from_value: string | null;
           to_value: string | null;
           created_at: string;
@@ -344,7 +356,10 @@ export interface Database {
             | "description_change"
             | "owner_company_change"
             | "reporter_update"
-            | "component_change";
+            | "component_change"
+            | "priority_change"
+            | "parent_change"
+            | "due_date_change";
           from_value?: string | null;
           to_value?: string | null;
           created_at?: string;
@@ -362,7 +377,10 @@ export interface Database {
             | "description_change"
             | "owner_company_change"
             | "reporter_update"
-            | "component_change";
+            | "component_change"
+            | "priority_change"
+            | "parent_change"
+            | "due_date_change";
           from_value?: string | null;
           to_value?: string | null;
           created_at?: string;

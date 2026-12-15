@@ -1,6 +1,10 @@
 import { getTable, setTable } from "./shared-store";
 
 type Row = Record<string, unknown>;
+type MockError = { message: string; code?: string } | null;
+type MockResult = { data: unknown; error: MockError };
+
+const SEED_VERSION = "plsfix_demo_seeded_v3";
 
 function uuidv4() {
   if (typeof crypto !== "undefined" && crypto.randomUUID) {
@@ -13,143 +17,253 @@ function uuidv4() {
   });
 }
 
+// Seed IDs must be identical on the server (in-memory store) and in the browser
+// (localStorage) so server-rendered rows can be mutated client-side.
+function sid(n: number) {
+  return `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+}
+
+let seededInMemory = false;
+
 function seed() {
-  if (typeof window !== "undefined" && localStorage.getItem("plsfix_demo_seeded")) return;
+  if (typeof window !== "undefined") {
+    if (localStorage.getItem(SEED_VERSION)) return;
+  } else if (seededInMemory) {
+    return;
+  }
+
+  const now = Date.now();
+  const ago = (hours: number) => new Date(now - hours * 3600000).toISOString();
+  const inDays = (days: number) => {
+    const date = new Date(now + days * 86400000);
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+  };
 
   const DEMO_USER_ID = "demo-user-1";
-  const DEMO_EMAIL = "demo@plsfix.io";
-  const wsId = uuidv4();
-  const company1 = uuidv4();
-  const company2 = uuidv4();
-  const cat1 = uuidv4();
-  const cat2 = uuidv4();
-  const cat3 = uuidv4();
-  const comp1 = uuidv4();
-  const comp2 = uuidv4();
-  const status1 = uuidv4();
-  const status2 = uuidv4();
-  const status3 = uuidv4();
-  const status4 = uuidv4();
-  const status5 = uuidv4();
-  const status6 = uuidv4();
-  const status7 = uuidv4();
-  const item1 = uuidv4();
-  const item2 = uuidv4();
+  const ALEX_ID = "demo-user-2";
+  const SAM_ID = "demo-user-3";
+  const wsId = sid(1);
+  const drawden = sid(10);
+  const client = sid(11);
+  const bug = sid(20);
+  const feature = sid(21);
+  const improvement = sid(22);
+  const feedback = sid(23);
+  const dashboard = sid(30);
+  const api = sid(31);
+  const auth = sid(32);
+  const billing = sid(33);
 
   setTable("workspaces", [
     {
       id: wsId,
-      name: "Acme Corp",
-      created_at: new Date().toISOString(),
+      name: "Drawden",
+      created_at: ago(24 * 60),
       created_by: DEMO_USER_ID,
-      default_owner_company_id: company1,
+      default_owner_company_id: drawden,
     },
   ]);
 
   setTable("workspace_members", [
-    {
-      workspace_id: wsId,
-      user_id: DEMO_USER_ID,
-      role: "admin",
-      company_id: company1,
-      created_at: new Date().toISOString(),
-    },
-  ]);
-
-  setTable("companies", [
-    { id: company1, workspace_id: wsId, name: "Acme Team", created_at: new Date().toISOString() },
-    { id: company2, workspace_id: wsId, name: "Client Co", created_at: new Date().toISOString() },
-  ]);
-
-  setTable("components", [
-    { id: comp1, workspace_id: wsId, name: "Frontend", created_at: new Date().toISOString() },
-    { id: comp2, workspace_id: wsId, name: "API", created_at: new Date().toISOString() },
-  ]);
-
-  setTable("statuses", [
-    { id: status1, workspace_id: wsId, name: "New", sort_order: 1, created_at: new Date().toISOString() },
-    { id: status2, workspace_id: wsId, name: "Acknowledged", sort_order: 2, created_at: new Date().toISOString() },
-    { id: status3, workspace_id: wsId, name: "In progress", sort_order: 3, created_at: new Date().toISOString() },
-    { id: status4, workspace_id: wsId, name: "Blocked", sort_order: 4, created_at: new Date().toISOString() },
-    { id: status5, workspace_id: wsId, name: "Fixed", sort_order: 5, created_at: new Date().toISOString() },
-    { id: status6, workspace_id: wsId, name: "Verified", sort_order: 6, created_at: new Date().toISOString() },
-    { id: status7, workspace_id: wsId, name: "Closed", sort_order: 7, created_at: new Date().toISOString() },
+    { workspace_id: wsId, user_id: DEMO_USER_ID, role: "admin", company_id: drawden, created_at: ago(24 * 60) },
+    { workspace_id: wsId, user_id: ALEX_ID, role: "member", company_id: drawden, created_at: ago(24 * 50) },
+    { workspace_id: wsId, user_id: SAM_ID, role: "member", company_id: client, created_at: ago(24 * 40) },
   ]);
 
   setTable("profiles", [
-    { id: DEMO_USER_ID, email: DEMO_EMAIL, full_name: "Demo User", avatar_url: null, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
+    { id: DEMO_USER_ID, email: "demo@plsfix.io", full_name: "Demo User", avatar_url: null, created_at: ago(24 * 60), updated_at: ago(24 * 60) },
+    { id: ALEX_ID, email: "alex@drawden.com", full_name: "Alex Kim", avatar_url: null, created_at: ago(24 * 50), updated_at: ago(24 * 50) },
+    { id: SAM_ID, email: "sam@acme.co", full_name: "Sam Rivera", avatar_url: null, created_at: ago(24 * 40), updated_at: ago(24 * 40) },
   ]);
+
+  setTable("companies", [
+    { id: drawden, workspace_id: wsId, name: "Drawden", created_at: ago(24 * 60) },
+    { id: client, workspace_id: wsId, name: "Acme Client", created_at: ago(24 * 60) },
+  ]);
+
+  setTable("components", [
+    { id: dashboard, workspace_id: wsId, name: "Dashboard", created_at: ago(24 * 60) },
+    { id: api, workspace_id: wsId, name: "API", created_at: ago(24 * 60) },
+    { id: auth, workspace_id: wsId, name: "Auth", created_at: ago(24 * 60) },
+    { id: billing, workspace_id: wsId, name: "Billing", created_at: ago(24 * 60) },
+  ]);
+
+  setTable(
+    "statuses",
+    ["New", "Acknowledged", "In progress", "Blocked", "Fixed", "Verified", "Closed"].map((name, i) => ({
+      id: sid(40 + i),
+      workspace_id: wsId,
+      name,
+      sort_order: i + 1,
+      created_at: ago(24 * 60),
+    }))
+  );
 
   setTable("categories", [
-    { id: cat1, workspace_id: wsId, name: "Bugs", color: "#ef4444", created_at: new Date().toISOString() },
-    { id: cat2, workspace_id: wsId, name: "Feedback", color: "#3b82f6", created_at: new Date().toISOString() },
-    { id: cat3, workspace_id: wsId, name: "Features", color: "#10b981", created_at: new Date().toISOString() },
+    { id: bug, workspace_id: wsId, name: "Bug", color: "#ef4444", created_at: ago(24 * 60) },
+    { id: feature, workspace_id: wsId, name: "Feature", color: "#8b5cf6", created_at: ago(24 * 60) },
+    { id: improvement, workspace_id: wsId, name: "Improvement", color: "#3b82f6", created_at: ago(24 * 60) },
+    { id: feedback, workspace_id: wsId, name: "Feedback", color: "#10b981", created_at: ago(24 * 60) },
   ]);
 
-  setTable("items", [
+  const issues: [string, string, number, string | null, string | null, string | null, string, number][] = [
+    ["Password reset email links to localhost", "In progress", 1, bug, auth, DEMO_USER_ID, "Support", 3],
+    ["Payment webhook retries create duplicate invoices", "Blocked", 2, bug, billing, ALEX_ID, "Monitoring", 30],
+    ["Table header should stay visible while scrolling", "Fixed", 3, improvement, dashboard, DEMO_USER_ID, "Client", 50],
+    ["Export issues to CSV", "New", 3, feature, dashboard, null, "Client", 8],
+    ["Session expires after 10 minutes on Safari", "Acknowledged", 2, bug, auth, ALEX_ID, "Client", 20],
+    ["Add rate limiting to the public intake endpoint", "New", 2, improvement, api, null, "Internal", 70],
+    ["Monthly usage report shows wrong totals", "In progress", 2, bug, billing, DEMO_USER_ID, "Client", 12],
+    ["Dark mode for the client portal", "New", 4, feedback, dashboard, null, "Client", 200],
+    ["Keyboard shortcuts for triage", "Verified", 3, feature, dashboard, DEMO_USER_ID, "Internal", 300],
+    ["API returns 500 when the description is empty", "Fixed", 1, bug, api, ALEX_ID, "Monitoring", 90],
+    ["Invite emails land in spam for Outlook users", "Acknowledged", 0, bug, auth, SAM_ID, "Support", 40],
+    ["Bulk-assign issues from the list view", "New", 0, feature, dashboard, null, "Internal", 15],
+    ["Old onboarding checklist still visible", "Closed", 4, improvement, dashboard, ALEX_ID, "Client", 600],
+    ["Show company logo on invoices", "New", 4, feature, billing, null, "Client", 400],
+    ["Auth hardening for launch", "In progress", 2, improvement, auth, DEMO_USER_ID, "Internal", 100],
+  ];
+
+  // Indexes into `issues`: DRA-15 groups three auth issues as sub-issues.
+  const parentIndex: Record<number, number> = { 0: 14, 4: 14, 10: 14 };
+  const dueInDays: Record<number, number> = { 0: 1, 1: -2, 4: 4, 6: 10, 14: 14 };
+  const descriptions: Record<number, string> = {
+    0: [
+      "Clicking the reset link in the email opens `http://localhost:3000` instead of the production site.",
+      "",
+      "**Steps to reproduce**",
+      "1. Go to the login page and click *Forgot password*",
+      "2. Enter a registered email address",
+      "3. Open the email and click the link",
+      "",
+      "**To check**",
+      "- [x] Reproduce on production",
+      "- [ ] Update the Site URL in Supabase → Authentication → URL configuration",
+      "- [ ] Add the production domain to the redirect allow-list",
+      "- [ ] Re-test with an Outlook account (see DRA-11)",
+      "",
+      "DRA-5 might have the same root cause.",
+    ].join("\n"),
+    14: [
+      "Everything in authentication that has to work before the Drawden launch.",
+      "",
+      "- [ ] Reset links point to production",
+      "- [ ] Sessions survive Safari's tracking prevention",
+      "- [ ] Invite emails reach Outlook inboxes",
+      "",
+      "> Target: the week before launch. Docs: https://supabase.com/docs/guides/auth",
+    ].join("\n"),
+  };
+
+  const itemRows = issues.map(([title, status, priority, category, component, assignee, source, hours], i) => ({
+    id: sid(100 + i),
+    workspace_id: wsId,
+    title,
+    description: descriptions[i] ?? null,
+    parent_id: parentIndex[i] !== undefined ? sid(100 + parentIndex[i]) : null,
+    due_date: dueInDays[i] !== undefined ? inDays(dueInDays[i]) : null,
+    category_id: category,
+    component_id: component,
+    owner_company_id: source === "Client" ? client : drawden,
+    reporter_name: source === "Client" ? "Sam Rivera" : null,
+    reporter_email: source === "Client" ? "sam@acme.co" : null,
+    reporter_source: source,
+    status,
+    priority,
+    assignee_id: assignee,
+    created_by: DEMO_USER_ID,
+    created_at: ago(hours + 24),
+    updated_at: ago(hours),
+    item_number: i + 1,
+    sort_order: i + 1,
+  }));
+
+  setTable("items", itemRows);
+
+  setTable("comments", [
     {
-      id: item1,
-      workspace_id: wsId,
-      title: "Login page crashes on mobile",
-      description: "When opening the login page on iOS Safari, the app throws a runtime error.",
-      category_id: cat1,
-      component_id: comp1,
-      owner_company_id: company1,
-      reporter_name: "John from Client Co",
-      reporter_email: "john@client.co",
-      reporter_source: "Client",
-      status: "In progress",
-      assignee_id: DEMO_USER_ID,
-      created_by: DEMO_USER_ID,
-      created_at: new Date(Date.now() - 86400000 * 2).toISOString(),
-      updated_at: new Date(Date.now() - 3600000).toISOString(),
-      item_number: 1,
-      sort_order: 1,
+      id: sid(500),
+      item_id: sid(100),
+      user_id: ALEX_ID,
+      body: "Confirmed on production. The Site URL is still set to the default.",
+      created_at: ago(5),
     },
     {
-      id: item2,
-      workspace_id: wsId,
-      title: "Dark mode support",
-      description: "Would be great to have a dark mode toggle in settings.",
-      category_id: cat3,
-      component_id: comp2,
-      owner_company_id: company2,
-      reporter_name: "Support Inbox",
-      reporter_email: "support@acme.co",
-      reporter_source: "Support",
-      status: "New",
-      assignee_id: null,
-      created_by: DEMO_USER_ID,
-      created_at: new Date(Date.now() - 86400000).toISOString(),
-      updated_at: new Date(Date.now() - 86400000).toISOString(),
-      item_number: 2,
-      sort_order: 2,
+      id: sid(501),
+      item_id: sid(100),
+      user_id: SAM_ID,
+      body: "Thanks! Our users are stuck on this, so **please ping me** once it's fixed.\n\nIt's part of DRA-15.",
+      created_at: ago(2),
     },
   ]);
-
-  setTable("comments", []);
-  setTable("activity_log", []);
+  setTable("activity_log", [
+    {
+      id: sid(600),
+      item_id: sid(100),
+      user_id: DEMO_USER_ID,
+      action_type: "created",
+      from_value: null,
+      to_value: "Password reset email links to localhost",
+      created_at: ago(27),
+    },
+    {
+      id: sid(601),
+      item_id: sid(100),
+      user_id: DEMO_USER_ID,
+      action_type: "status_change",
+      from_value: "New",
+      to_value: "In progress",
+      created_at: ago(4),
+    },
+    {
+      id: sid(602),
+      item_id: sid(100),
+      user_id: DEMO_USER_ID,
+      action_type: "parent_change",
+      from_value: null,
+      to_value: "DRA-15",
+      created_at: ago(3),
+    },
+    {
+      id: sid(603),
+      item_id: sid(100),
+      user_id: DEMO_USER_ID,
+      action_type: "due_date_change",
+      from_value: null,
+      to_value: inDays(1),
+      created_at: ago(3),
+    },
+  ]);
   setTable("workspace_invites", []);
   setTable("company_domains", []);
-  setTable("item_component_links", [
-    { item_id: item1, workspace_id: wsId, component_id: comp1, created_at: new Date().toISOString() },
-    { item_id: item2, workspace_id: wsId, component_id: comp2, created_at: new Date().toISOString() },
-  ]);
-  setTable("item_owner_company_links", [
-    { item_id: item1, workspace_id: wsId, company_id: company1, created_at: new Date().toISOString() },
-    { item_id: item2, workspace_id: wsId, company_id: company2, created_at: new Date().toISOString() },
-  ]);
+  setTable(
+    "item_component_links",
+    itemRows
+      .filter((row) => row.component_id)
+      .map((row) => ({ item_id: row.id, workspace_id: wsId, component_id: row.component_id, created_at: row.created_at }))
+  );
+  setTable(
+    "item_owner_company_links",
+    itemRows.map((row) => ({ item_id: row.id, workspace_id: wsId, company_id: row.owner_company_id, created_at: row.created_at }))
+  );
 
   if (typeof window !== "undefined") {
-    localStorage.setItem("plsfix_demo_seeded", "true");
+    localStorage.setItem(SEED_VERSION, "true");
+  } else {
+    seededInMemory = true;
   }
 }
+
+const TABLE_DEFAULTS: Record<string, Row> = {
+  items: { priority: 0, sort_order: 0, status: "New", parent_id: null, due_date: null },
+};
 
 class MockQueryBuilder {
   private filters: ((r: Row) => boolean)[] = [];
   private orderCol?: string;
   private orderAsc = true;
   private limitVal?: number;
+  private singleMode: "none" | "single" | "maybe" = "none";
   private selectFields?: string;
   private mode: "select" | "insert" | "update" | "delete" = "select";
   private insertValues?: Row | Row[];
@@ -171,6 +285,28 @@ class MockQueryBuilder {
     return this;
   }
 
+  neq(col: string, val: unknown) {
+    this.filters.push((r) => r[col] !== val);
+    return this;
+  }
+
+  in(col: string, vals: unknown[]) {
+    this.filters.push((r) => vals.includes(r[col]));
+    return this;
+  }
+
+  is(col: string, val: unknown) {
+    this.filters.push((r) => (val === null ? r[col] === null || r[col] === undefined : r[col] === val));
+    return this;
+  }
+
+  ilike(col: string, pattern: string) {
+    const escaped = pattern.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/%/g, ".*").replace(/_/g, ".");
+    const regex = new RegExp(`^${escaped}$`, "i");
+    this.filters.push((r) => regex.test(String(r[col] ?? "")));
+    return this;
+  }
+
   order(col: string, opts?: { ascending?: boolean }) {
     this.orderCol = col;
     this.orderAsc = opts?.ascending ?? true;
@@ -183,7 +319,12 @@ class MockQueryBuilder {
   }
 
   single() {
-    this.limitVal = 1;
+    this.singleMode = "single";
+    return this;
+  }
+
+  maybeSingle() {
+    this.singleMode = "maybe";
     return this;
   }
 
@@ -193,7 +334,6 @@ class MockQueryBuilder {
   }
 
   select(fields?: string) {
-    this.mode = "select";
     this.selectFields = fields;
     return this;
   }
@@ -225,12 +365,39 @@ class MockQueryBuilder {
     return this;
   }
 
-  private executeSelect(): { data: any; error: null } {
+  private finish(rows: Row[]): MockResult {
+    if (this.singleMode === "none") return { data: rows, error: null };
+    if (rows.length === 0) {
+      return this.singleMode === "single"
+        ? { data: null, error: { message: "No rows found", code: "PGRST116" } }
+        : { data: null, error: null };
+    }
+    return { data: rows[0], error: null };
+  }
+
+  private expand(row: Row): Row {
+    const fields = this.selectFields;
+    if (!fields || fields === "*") return { ...row };
+    const copy = { ...row };
+    const lookup = (table: string, id: unknown) => getTable(table).find((r) => r.id === id) ?? null;
+    if (fields.includes("category:")) copy.category = lookup("categories", row.category_id);
+    if (fields.includes("component:")) copy.component = lookup("components", row.component_id);
+    if (fields.includes("owner_company:")) copy.owner_company = lookup("companies", row.owner_company_id);
+    if (fields.includes("assignee:assignee_id")) copy.assignee = lookup("profiles", row.assignee_id);
+    if (fields.includes("creator:created_by")) copy.creator = lookup("profiles", row.created_by);
+    if (fields.includes("profile:user_id")) copy.profile = lookup("profiles", row.user_id);
+    if (fields.includes("author:user_id")) copy.author = lookup("profiles", row.user_id);
+    if (fields.includes("workspaces:workspace_id")) copy.workspaces = lookup("workspaces", row.workspace_id);
+    return copy;
+  }
+
+  private executeSelect(): MockResult {
     let out = this.rows.filter((r) => this.filters.every((f) => f(r)));
     if (this.orderCol) {
+      const col = this.orderCol;
       out = out.sort((a, b) => {
-        const av = a[this.orderCol!] as string | number;
-        const bv = b[this.orderCol!] as string | number;
+        const av = a[col] as string | number;
+        const bv = b[col] as string | number;
         if (av < bv) return this.orderAsc ? -1 : 1;
         if (av > bv) return this.orderAsc ? 1 : -1;
         return 0;
@@ -239,58 +406,10 @@ class MockQueryBuilder {
     if (this.limitVal !== undefined) {
       out = out.slice(0, this.limitVal);
     }
-
-    const fields = this.selectFields;
-    const expanded = out.map((row) => {
-      const copy = { ...row };
-      if (
-        fields?.includes("category:category_id") ||
-        fields?.includes("category:categories!items_category_id_fkey")
-      ) {
-        const cats = getTable("categories");
-        copy.category = cats.find((c) => c.id === row.category_id) ?? null;
-      }
-      if (fields?.includes("assignee:assignee_id")) {
-        const profs = getTable("profiles");
-        copy.assignee = profs.find((p) => p.id === row.assignee_id) ?? null;
-      }
-      if (
-        fields?.includes("component:component_id") ||
-        fields?.includes("component:components!items_component_id_fkey")
-      ) {
-        const comps = getTable("components");
-        copy.component = comps.find((cp) => cp.id === row.component_id) ?? null;
-      }
-      if (
-        fields?.includes("owner_company:owner_company_id") ||
-        fields?.includes("owner_company:companies!items_owner_company_id_fkey")
-      ) {
-        const companies = getTable("companies");
-        copy.owner_company = companies.find((c) => c.id === row.owner_company_id) ?? null;
-      }
-      if (fields?.includes("creator:created_by")) {
-        const profs = getTable("profiles");
-        copy.creator = profs.find((p) => p.id === row.created_by) ?? null;
-      }
-      if (fields?.includes("profile:user_id")) {
-        const profs = getTable("profiles");
-        copy.profile = profs.find((p) => p.id === row.user_id) ?? null;
-      }
-      if (fields?.includes("workspaces:workspace_id")) {
-        const wss = getTable("workspaces");
-        copy.workspaces = wss.find((w) => w.id === row.workspace_id) ?? null;
-      }
-      if (fields?.includes("author:user_id")) {
-        const profs = getTable("profiles");
-        copy.author = profs.find((p) => p.id === row.user_id) ?? null;
-      }
-      return copy;
-    });
-
-    return { data: expanded.length ? expanded : null, error: null };
+    return this.finish(out.map((row) => this.expand(row)));
   }
 
-  private executeInsert(): { data: any; error: null } {
+  private executeInsert(): MockResult {
     const arr = Array.isArray(this.insertValues!) ? this.insertValues! : [this.insertValues!];
     const current = this.rows;
     const inserted = arr.map((v) => {
@@ -307,33 +426,44 @@ class MockQueryBuilder {
           return current[existingIdx];
         }
       }
-      const row = { id: uuidv4(), created_at: new Date().toISOString(), updated_at: new Date().toISOString(), ...v };
+      const row: Row = {
+        id: uuidv4(),
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+        ...TABLE_DEFAULTS[this.tableName],
+        ...v,
+      };
+      if (this.tableName === "items" && !row.item_number) {
+        const numbers = current
+          .filter((r) => r.workspace_id === row.workspace_id)
+          .map((r) => Number(r.item_number) || 0);
+        row.item_number = Math.max(0, ...numbers) + 1;
+      }
       current.push(row);
       return row;
     });
     this.rows = current;
-    return { data: Array.isArray(this.insertValues!) ? inserted : inserted[0], error: null };
+    return this.finish(inserted.map((row) => this.expand(row)));
   }
 
-  private executeUpdate(): { data: any; error: null } {
+  private executeUpdate(): MockResult {
     const current = this.rows;
     const target = current.filter((r) => this.filters.every((f) => f(r)));
     target.forEach((r) => {
       Object.assign(r, { ...this.updateValues, updated_at: new Date().toISOString() });
     });
     this.rows = current;
-    return { data: target.length ? target : null, error: null };
+    return this.finish(target.map((row) => this.expand(row)));
   }
 
-  private executeDelete(): { data: any; error: null } {
+  private executeDelete(): MockResult {
     const current = this.rows;
     const toDelete = current.filter((r) => this.filters.every((f) => f(r)));
-    const remaining = current.filter((r) => !toDelete.includes(r));
-    this.rows = remaining;
-    return { data: toDelete.length ? toDelete : null, error: null };
+    this.rows = current.filter((r) => !toDelete.includes(r));
+    return this.finish(toDelete);
   }
 
-  private execute(): { data: any; error: null } {
+  private execute(): MockResult {
     switch (this.mode) {
       case "insert":
         return this.executeInsert();
@@ -346,9 +476,9 @@ class MockQueryBuilder {
     }
   }
 
-  then<TResult1 = { data: any; error: null }, TResult2 = never>(
-    onfulfilled?: ((value: { data: any; error: null }) => TResult1 | PromiseLike<TResult1>) | undefined | null,
-    onrejected?: ((reason: any) => TResult2 | PromiseLike<TResult2>) | undefined | null
+  then<TResult1 = MockResult, TResult2 = never>(
+    onfulfilled?: ((value: MockResult) => TResult1 | PromiseLike<TResult1>) | undefined | null,
+    onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | undefined | null
   ): PromiseLike<TResult1 | TResult2> {
     return Promise.resolve(this.execute()).then(onfulfilled, onrejected);
   }
@@ -384,7 +514,7 @@ class MockClient {
     getUser: async () => {
       return { data: { user: this.currentUser }, error: null as Error | null };
     },
-    signUp: async ({ email, password }: { email: string; password: string }) => {
+    signUp: async ({ email }: { email: string; password: string }) => {
       const id = uuidv4();
       this.user = { id, email };
       this._save();
@@ -395,7 +525,7 @@ class MockClient {
       }
       return { data: { user: this.user }, error: null };
     },
-    signInWithPassword: async ({ email, password }: { email: string; password: string }) => {
+    signInWithPassword: async ({ email }: { email: string; password: string }) => {
       const profs = getTable("profiles");
       let existing = profs.find((p) => p.email === email);
       if (!existing) {
@@ -434,7 +564,7 @@ class MockClient {
     return new MockQueryBuilder(table);
   }
 
-  channel(_name: string) {
+  channel() {
     return new MockChannel();
   }
 

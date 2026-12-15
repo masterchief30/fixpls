@@ -1,0 +1,1203 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import {
+  Boxes,
+  Building2,
+  CalendarDays,
+  CircleDot,
+  Columns3,
+  Copy,
+  GitBranch,
+  Keyboard,
+  Layers,
+  LayoutGrid,
+  Link2,
+  ListFilter,
+  ListTree,
+  Plus,
+  LogOut,
+  RotateCcw,
+  Rows3,
+  Save,
+  Search,
+  SquareCheck,
+  SquarePen,
+  Tag,
+  Trash2,
+  UserPlus,
+  UserRound,
+  Users,
+  Workflow,
+  X,
+} from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
+import type { Item } from "@/lib/types";
+import {
+  DEFAULT_VIEW,
+  DUE_FILTERS,
+  EMPTY_FILTERS,
+  NONE,
+  NO_SAVED_VIEWS,
+  activeFilterCount,
+  branchName,
+  documentTitle,
+  issueKey,
+  isDoneStatus,
+  normalizeOpenSavedView,
+  normalizeSavedViews,
+  normalizeView,
+  priorityLabel,
+  sameView,
+  type OpenSavedView,
+  type SavedView,
+  type ViewScope,
+  type ViewState,
+} from "@/lib/tracker";
+import { useStoredState } from "@/lib/use-stored-state";
+import { InviteMembersDialog } from "@/components/workspace-detail/invite-members-dialog";
+import { TeamMembersDialog } from "@/components/workspace-detail/team-members-dialog";
+import { ManageComponentsDialog } from "@/components/workspace-detail/manage-components-dialog";
+import { ManageStatusesDialog } from "@/components/workspace-detail/manage-statuses-dialog";
+import { ManageCategoriesDialog } from "@/components/workspace-detail/manage-categories-dialog";
+import { ManageCompaniesDialog } from "@/components/workspace-detail/manage-companies-dialog";
+import { BulkBar } from "./bulk-bar";
+import { CommandMenu, type Command } from "./command-menu";
+import { CreateIssueDialog, type DraftPreset } from "./create-issue-dialog";
+import { DeleteIssuesDialog } from "./delete-issues-dialog";
+import { PriorityIcon, StatusIcon } from "./icons";
+import { useFinePointer, useIssueDrag, type IssueInteraction, type ScrollTarget } from "./interaction";
+import { IssueBoard } from "./issue-board";
+import { IssueList } from "./issue-list";
+import { IssueView } from "./issue-view";
+import { PickerProvider } from "./picker";
+import { useApplyUpdates, usePropertyPicker, type PropertyKind } from "./properties";
+import { SaveViewDialog } from "./save-view-dialog";
+import { ShortcutsDialog } from "./shortcuts-dialog";
+import { TrackerSidebar, type SettingsDialog } from "./sidebar";
+import { Toaster, toast } from "./toaster";
+import { TrackerProvider, useTracker, useTrackerActions, type TrackerInit } from "./tracker-provider";
+import { useModKey } from "./use-mod-key";
+import { ViewHeader, focusIssueSearch, headerButtonClass } from "./view-header";
+import {
+  filterIssues,
+  groupIssues,
+  isInGroup,
+  planMove,
+  sortIssues,
+  visibleIssues,
+  type IssueGroup,
+} from "./view-model";
+
+export function TrackerApp(init: TrackerInit) {
+  return (
+    <TrackerProvider init={init}>
+      <PickerProvider>
+        <TrackerShell />
+      </PickerProvider>
+      <Toaster />
+    </TrackerProvider>
+  );
+}
+
+const HOTKEY_PROPS: Record<string, PropertyKind> = { s: "status", p: "priority", a: "assignee", l: "label" };
+
+function isTyping(target: EventTarget | null) {
+  const el = target as HTMLElement | null;
+  return !!el?.closest?.("input, textarea, select, [contenteditable='true']");
+}
+
+function overlayOpen() {
+  return !!document.querySelector("[data-tracker-overlay], [role='dialog'], [role='menu'], [role='alertdialog']");
+}
+
+function visibleElement(selector: string) {
+  return Array.from(document.querySelectorAll<HTMLElement>(selector)).find((el) => el.offsetParent !== null) ?? null;
+}
+
+function newId() {
+  return typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+    ? crypto.randomUUID()
+    : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+type ViewDialogState = { mode: "create" } | { mode: "rename"; view: SavedView } | null;
+
+function TrackerShell() {
+  const data = useTracker();
+  const actions = useTrackerActions();
+  const openProperty = usePropertyPicker();
+  const applyUpdates = useApplyUpdates();
+  const finePointer = useFinePointer();
+  const mod = useModKey();
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const workspaceId = data.workspace.id;
+
+  // ---- View state ---------------------------------------------------------
+  // The base view backs "Issues" / "My issues"; an open saved view is a working copy on top of it.
+  const [baseView, setBaseView] = useStoredState<ViewState>(`plsfix:view:${workspaceId}`, DEFAULT_VIEW, normalizeView);
+  const [savedViews, setSavedViews] = useStoredState<SavedView[]>(
+    `plsfix:saved-views:${workspaceId}`,
+    NO_SAVED_VIEWS,
+    normalizeSavedViews
+  );
+  const [openSaved, setOpenSaved] = useStoredState<OpenSavedView | null>(
+    `plsfix:open-view:${workspaceId}`,
+    null,
+    normalizeOpenSavedView
+  );
+  const loadedView = openSaved ? savedViews.find((v) => v.id === openSaved.id) ?? null : null;
+  const view = loadedView && openSaved ? openSaved.view : baseView;
+  const edited = !!loadedView && !!openSaved && !sameView(openSaved.view, loadedView.view);
+  const board = view.layout === "board";
+
+  const setView = useCallback(
+    (update: (v: ViewState) => ViewState) => {
+      if (loadedView) setOpenSaved((current) => (current ? { ...current, view: update(current.view) } : current));
+      else setBaseView(update);
+    },
+    [loadedView, setOpenSaved, setBaseView]
+  );
+
+  const [query, setQuery] = useState("");
+  const [focusedId, setFocusedId] = useState<string | null>(null);
+  const [scrollTarget, setScrollTarget] = useState<ScrollTarget | null>(null);
+  /** `anchor` is where Shift+click ranges start. */
+  const [selection, setSelection] = useState<{ ids: string[]; anchor: string | null }>({ ids: [], anchor: null });
+  const [createState, setCreateState] = useState<{ open: boolean; preset: DraftPreset }>({ open: false, preset: {} });
+  const [paletteState, setPaletteState] = useState<{ open: boolean; page: PropertyKind | null }>({ open: false, page: null });
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [settings, setSettings] = useState<SettingsDialog | null>(null);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [deleteTargets, setDeleteTargets] = useState<Item[] | null>(null);
+  const [viewDialog, setViewDialog] = useState<ViewDialogState>(null);
+  const chord = useRef<{ key: string; at: number } | null>(null);
+
+  // ---- Derived view -------------------------------------------------------
+  const groups = useMemo(() => {
+    const filtered = filterIssues(data.items, view, data, query);
+    return groupIssues(sortIssues(filtered, view), view, data);
+  }, [data, view, query]);
+  const visible = useMemo(() => visibleIssues(groups, view.collapsed), [groups, view.collapsed]);
+  const boardColumns = useMemo(() => groups.filter((g) => !view.collapsed.includes(g.id)), [groups, view.collapsed]);
+  const issueCount = useMemo(() => groups.reduce((n, g) => n + g.issues.length, 0), [groups]);
+  const counts = useMemo(() => {
+    const active = data.items.filter((i) => !isDoneStatus(i.status));
+    return { all: active.length, mine: active.filter((i) => i.assignee_id === data.currentUser.id).length };
+  }, [data.items, data.currentUser.id]);
+
+  const selectedSet = useMemo(() => new Set(selection.ids), [selection.ids]);
+  const selectedIssues = useMemo(() => visible.filter((i) => selectedSet.has(i.id)), [visible, selectedSet]);
+  const selectionActive = selectedIssues.length > 0;
+
+  // ---- Open issue (URL driven) ------------------------------------------
+  const issueParam = searchParams.get("issue");
+  const openIssue = issueParam ? data.items.find((i) => String(i.item_number) === issueParam) ?? null : null;
+  const openIndex = openIssue ? visible.findIndex((i) => i.id === openIssue.id) : -1;
+
+  const focusIssue = useCallback((id: string) => {
+    setFocusedId(id);
+    setScrollTarget((previous) => ({ id, token: (previous?.token ?? 0) + 1 }));
+  }, []);
+
+  const showIssue = useCallback(
+    (issue: Item, mode: "push" | "replace" = "push") => {
+      const url = `${pathname}?issue=${issue.item_number}`;
+      if (mode === "push") window.history.pushState(null, "", url);
+      else window.history.replaceState(null, "", url);
+      focusIssue(issue.id);
+    },
+    [pathname, focusIssue]
+  );
+
+  const closeIssue = useCallback(() => {
+    window.history.pushState(null, "", pathname);
+  }, [pathname]);
+
+  useEffect(() => {
+    document.title = documentTitle(data.workspace.name, openIssue);
+  }, [openIssue, data.workspace.name]);
+
+  const focused = focusedId ? data.items.find((i) => i.id === focusedId) ?? null : null;
+  const target = openIssue ?? focused;
+  /** What property shortcuts and commands act on: the selection, else the open or focused issue. */
+  const targets = useMemo(
+    () => (!openIssue && selectionActive ? selectedIssues : target ? [target] : []),
+    [openIssue, selectionActive, selectedIssues, target]
+  );
+
+  // ---- Navigation ---------------------------------------------------------
+  const openCreate = useCallback(
+    (preset: DraftPreset = {}) => {
+      const base: DraftPreset = view.scope === "mine" ? { assignee_id: data.currentUser.id } : {};
+      setCreateState({ open: true, preset: { ...base, ...preset } });
+    },
+    [view.scope, data.currentUser.id]
+  );
+
+  const createSubIssue = useCallback(
+    (parent: Item) =>
+      openCreate({ parent_id: parent.id, component_id: parent.component_id, owner_company_id: parent.owner_company_id }),
+    [openCreate]
+  );
+
+  const createInGroup = useCallback(
+    (group: IssueGroup) => {
+      const value = group.value === NONE ? null : group.value;
+      switch (group.kind) {
+        case "status":
+          return openCreate({ status: group.value });
+        case "priority":
+          return openCreate({ priority: Number(group.value) });
+        case "assignee":
+          return openCreate({ assignee_id: value });
+        case "label":
+          return openCreate({ category_id: value });
+        default:
+          return openCreate();
+      }
+    },
+    [openCreate]
+  );
+
+  const moveFocus = useCallback(
+    (delta: 1 | -1) => {
+      if (visible.length === 0) return null;
+      const index = visible.findIndex((i) => i.id === focusedId);
+      const next =
+        index === -1 ? (delta === 1 ? 0 : visible.length - 1) : Math.min(Math.max(index + delta, 0), visible.length - 1);
+      focusIssue(visible[next].id);
+      return visible[next].id;
+    },
+    [visible, focusedId, focusIssue]
+  );
+
+  const moveFocusBoard = useCallback(
+    (dx: number, dy: number) => {
+      const column = boardColumns.findIndex((g) => g.issues.some((i) => i.id === focusedId));
+      if (column === -1) {
+        const first = boardColumns.find((g) => g.issues.length > 0)?.issues[0];
+        if (first) focusIssue(first.id);
+        return first?.id ?? null;
+      }
+      const row = boardColumns[column].issues.findIndex((i) => i.id === focusedId);
+      let next: Item | undefined;
+      if (dy !== 0) {
+        const list = boardColumns[column].issues;
+        next = list[Math.min(Math.max(row + dy, 0), list.length - 1)];
+      } else {
+        let k = column + dx;
+        while (k >= 0 && k < boardColumns.length && boardColumns[k].issues.length === 0) k += dx;
+        const list = boardColumns[k]?.issues;
+        next = list ? list[Math.min(row, list.length - 1)] : undefined;
+      }
+      if (next) focusIssue(next.id);
+      return next?.id ?? null;
+    },
+    [boardColumns, focusedId, focusIssue]
+  );
+
+  const moveVertical = useCallback(
+    (delta: 1 | -1) => (board ? moveFocusBoard(0, delta) : moveFocus(delta)),
+    [board, moveFocusBoard, moveFocus]
+  );
+
+  const stepIssue = useCallback(
+    (delta: 1 | -1) => {
+      if (openIndex === -1) return;
+      const next = visible[openIndex + delta];
+      if (next) showIssue(next, "replace");
+    },
+    [openIndex, visible, showIssue]
+  );
+
+  // ---- Selection ----------------------------------------------------------
+  const toggleSelect = useCallback(
+    (id: string, range = false) => {
+      const current = selectedIssues.map((i) => i.id);
+      const { anchor } = selection;
+      if (range && anchor && anchor !== id) {
+        const ids = visible.map((i) => i.id);
+        const a = ids.indexOf(anchor);
+        const b = ids.indexOf(id);
+        if (a !== -1 && b !== -1) {
+          const [from, to] = a < b ? [a, b] : [b, a];
+          const union = new Set([...current, ...ids.slice(from, to + 1)]);
+          setSelection({ ids: ids.filter((x) => union.has(x)), anchor });
+          return;
+        }
+      }
+      setSelection({ ids: current.includes(id) ? current.filter((x) => x !== id) : [...current, id], anchor: id });
+    },
+    [selectedIssues, selection, visible]
+  );
+
+  const extendSelection = useCallback(
+    (delta: 1 | -1) => {
+      const from = focusedId && visible.some((i) => i.id === focusedId) ? focusedId : null;
+      const to = moveVertical(delta);
+      if (!to) return;
+      const ids = new Set(selectedIssues.map((i) => i.id));
+      if (from) ids.add(from);
+      ids.add(to);
+      setSelection((previous) => ({
+        ids: visible.map((i) => i.id).filter((id) => ids.has(id)),
+        anchor: previous.anchor ?? from ?? to,
+      }));
+    },
+    [focusedId, visible, moveVertical, selectedIssues]
+  );
+
+  const selectAll = useCallback(() => {
+    setSelection({ ids: visible.map((i) => i.id), anchor: visible[0]?.id ?? null });
+  }, [visible]);
+
+  const clearSelection = useCallback(() => setSelection({ ids: [], anchor: null }), []);
+
+  const onIssueClick = useCallback(
+    (issue: Item, event: React.MouseEvent) => {
+      if (event.metaKey || event.ctrlKey) toggleSelect(issue.id);
+      else if (event.shiftKey) toggleSelect(issue.id, true);
+      else if (selectionActive && !finePointer) toggleSelect(issue.id);
+      else showIssue(issue);
+    },
+    [toggleSelect, selectionActive, finePointer, showIssue]
+  );
+
+  // ---- Issue actions ------------------------------------------------------
+  const moveIssues = useCallback(
+    (ids: string[], group: IssueGroup, index: number) => {
+      const byId = new Map(data.items.map((i) => [i.id, i]));
+      const moving = ids.map((id) => byId.get(id)).filter((i): i is Item => !!i);
+      if (moving.length === 0) return;
+      const manual = view.orderBy === "manual";
+      if (!manual && moving.every((i) => isInGroup(i, group))) {
+        toast("Switch ordering to Manual to reorder", { description: "Display → Ordering → Manual" });
+        return;
+      }
+      const updates = planMove(moving, group, index, manual);
+      if (updates.length === 0) return;
+      void applyUpdates(updates, moving.length > 1 ? `Moved ${moving.length} issues to ${group.label}` : undefined);
+    },
+    [data.items, view.orderBy, applyUpdates]
+  );
+
+  const orderedIds = useMemo(() => visible.map((i) => i.id), [visible]);
+  const drag = useIssueDrag({ selectedIds: selectedSet, orderedIds, onMove: moveIssues });
+
+  const interaction: IssueInteraction = useMemo(
+    () => ({
+      focusedId,
+      selectedIds: selectedSet,
+      selectionActive,
+      onFocus: setFocusedId,
+      onClick: onIssueClick,
+      onToggleSelect: (issue, range) => toggleSelect(issue.id, range),
+      drag,
+    }),
+    [focusedId, selectedSet, selectionActive, onIssueClick, toggleSelect, drag]
+  );
+
+  const reorder = useCallback(
+    (issue: Item, direction: "up" | "down") => {
+      if (view.orderBy !== "manual") {
+        toast("Switch ordering to Manual to reorder", { description: "Display → Ordering → Manual" });
+        return;
+      }
+      const group = groups.find((g) => g.issues.some((i) => i.id === issue.id));
+      if (!group) return;
+      const index = group.issues.findIndex((i) => i.id === issue.id);
+      const neighbour = group.issues[direction === "up" ? index - 1 : index + 1];
+      if (neighbour) void actions.swapOrder(issue, neighbour, direction);
+    },
+    [view.orderBy, groups, actions]
+  );
+
+  const toggleAssignMe = useCallback(
+    (issues: Item[]) => {
+      if (issues.length === 0) return;
+      const me = data.currentUser.id;
+      const allMine = issues.every((i) => i.assignee_id === me);
+      const patch = { assignee_id: allMine ? null : me };
+      if (issues.length === 1) {
+        const key = issueKey(data.prefix, issues[0]);
+        void actions.updateIssue(issues[0].id, patch);
+        toast(allMine ? `Unassigned ${key}` : `Assigned ${key} to you`);
+      } else {
+        void applyUpdates(
+          issues.map((i) => ({ id: i.id, patch })),
+          allMine ? `Unassigned ${issues.length} issues` : `Assigned ${issues.length} issues to you`
+        );
+      }
+    },
+    [actions, applyUpdates, data.currentUser.id, data.prefix]
+  );
+
+  const pickFor = useCallback(
+    (kind: PropertyKind) => {
+      if (targets.length === 0) return;
+      const first = targets[0];
+      const anchor =
+        !openIssue && selectionActive
+          ? visibleElement(`[data-bulk-prop="${kind}"]`) ?? visibleElement("[data-bulk-prop]")
+          : openIssue
+            ? visibleElement(`[data-detail-prop="${kind}"]`) ?? visibleElement("main textarea")
+            : visibleElement(`[data-issue-id="${first.id}"] [data-prop="${kind}"]`) ??
+              visibleElement(`[data-issue-id="${first.id}"]`);
+      if (anchor) openProperty(kind, targets, anchor);
+    },
+    [targets, openIssue, selectionActive, openProperty]
+  );
+
+  const requestDelete = useCallback(
+    (issues: Item[]) => {
+      if (issues.length === 0) return;
+      if (!data.isAdmin) {
+        toast.error("Only workspace admins can delete issues");
+        return;
+      }
+      setDeleteTargets(issues);
+    },
+    [data.isAdmin]
+  );
+
+  const confirmDelete = useCallback(async () => {
+    if (!deleteTargets) return;
+    const deleted = await actions.deleteIssues(deleteTargets.map((i) => i.id));
+    if (deleted.length === 0) return;
+    const gone = new Set(deleted);
+    const first = deleteTargets.find((i) => gone.has(i.id));
+    toast(deleted.length === 1 && first ? `${issueKey(data.prefix, first)} deleted` : `${deleted.length} issues deleted`);
+    setSelection((previous) => ({ ...previous, ids: previous.ids.filter((id) => !gone.has(id)) }));
+    if (focusedId && gone.has(focusedId)) setFocusedId(null);
+    if (openIssue && gone.has(openIssue.id)) closeIssue();
+    setDeleteTargets(null);
+  }, [deleteTargets, actions, data.prefix, focusedId, openIssue, closeIssue]);
+
+  const copyText = useCallback(async (text: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast(`Copied ${label}`);
+    } catch {
+      toast.error("Couldn't copy to clipboard");
+    }
+  }, []);
+
+  const focusSearch = useCallback(() => {
+    closeIssue();
+    window.setTimeout(focusIssueSearch, 50);
+  }, [closeIssue]);
+
+  const logout = useCallback(async () => {
+    await createClient().auth.signOut();
+    router.push("/login");
+    router.refresh();
+  }, [router]);
+
+  // ---- Views ----------------------------------------------------------------
+  const goScope = useCallback(
+    (scope: ViewScope) => {
+      closeIssue();
+      setOpenSaved(null);
+      setBaseView((v) => ({ ...v, scope }));
+    },
+    [closeIssue, setOpenSaved, setBaseView]
+  );
+
+  const toggleLayout = useCallback(() => {
+    if (openIssue) closeIssue();
+    setView((v) => ({ ...v, layout: v.layout === "board" ? "list" : "board" }));
+  }, [openIssue, closeIssue, setView]);
+
+  const openSavedView = useCallback(
+    (saved: SavedView) => {
+      closeIssue();
+      setQuery("");
+      clearSelection();
+      setOpenSaved({ id: saved.id, view: saved.view });
+    },
+    [closeIssue, clearSelection, setOpenSaved]
+  );
+
+  const saveViewAs = useCallback(
+    (name: string) => {
+      const id = newId();
+      setSavedViews((list) => [...list, { id, name, view: { ...view, collapsed: [] } }]);
+      setOpenSaved({ id, view });
+      toast(`Saved view “${name}”`);
+    },
+    [view, setSavedViews, setOpenSaved]
+  );
+
+  const updateSavedView = useCallback(
+    (saved: SavedView) => {
+      setSavedViews((list) => list.map((v) => (v.id === saved.id ? { ...v, view: { ...view, collapsed: [] } } : v)));
+      setOpenSaved({ id: saved.id, view });
+      toast(`Updated “${saved.name}”`);
+    },
+    [view, setSavedViews, setOpenSaved]
+  );
+
+  const renameSavedView = useCallback(
+    (saved: SavedView, name: string) => setSavedViews((list) => list.map((v) => (v.id === saved.id ? { ...v, name } : v))),
+    [setSavedViews]
+  );
+
+  const deleteSavedView = useCallback(
+    (saved: SavedView) => {
+      const index = savedViews.findIndex((v) => v.id === saved.id);
+      const wasOpen = openSaved?.id === saved.id ? openSaved : null;
+      setSavedViews((list) => list.filter((v) => v.id !== saved.id));
+      if (wasOpen) setOpenSaved(null);
+      toast(`Deleted view “${saved.name}”`, {
+        action: {
+          label: "Undo",
+          onClick: () => {
+            setSavedViews((list) => {
+              const next = list.filter((v) => v.id !== saved.id);
+              next.splice(Math.max(index, 0), 0, saved);
+              return next;
+            });
+            if (wasOpen) setOpenSaved(wasOpen);
+          },
+        },
+      });
+    },
+    [savedViews, openSaved, setSavedViews, setOpenSaved]
+  );
+
+  const resetSavedView = useCallback(() => {
+    if (loadedView) setOpenSaved({ id: loadedView.id, view: { ...loadedView.view, collapsed: view.collapsed } });
+  }, [loadedView, view.collapsed, setOpenSaved]);
+
+  const suggestedViewName = useMemo(() => {
+    const names: string[] = [];
+    const { filters } = view;
+    for (const id of filters.label) names.push(id === NONE ? "No label" : data.categoryById.get(id)?.name ?? "");
+    for (const status of filters.status) names.push(status);
+    for (const value of filters.priority) names.push(priorityLabel(value));
+    for (const id of filters.assignee) names.push(id === NONE ? "Unassigned" : data.personLabel(id));
+    for (const id of filters.component) names.push(id === NONE ? "No component" : data.componentById.get(id)?.name ?? "");
+    for (const id of filters.owner) names.push(id === NONE ? "No owner" : data.companyById.get(id)?.name ?? "");
+    for (const bucket of filters.due) names.push(DUE_FILTERS.find((f) => f.value === bucket)?.label ?? "");
+    const parts = names.filter(Boolean).slice(0, 3);
+    if (parts.length) return parts.join(" · ");
+    return `${view.scope === "mine" ? "My issues" : "Issues"}${board ? " board" : ""}`;
+  }, [view, data, board]);
+
+  // ---- Hotkeys ------------------------------------------------------------
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const modKey = event.metaKey || event.ctrlKey;
+      const key = event.key.toLowerCase();
+
+      if (modKey && key === "k") {
+        event.preventDefault();
+        setPaletteState((s) => ({ open: !s.open, page: null }));
+        return;
+      }
+      if (event.defaultPrevented || isTyping(event.target) || overlayOpen()) return;
+
+      if (modKey) {
+        if (event.shiftKey && (event.code === "Period" || key === ">") && target) {
+          event.preventDefault();
+          void copyText(branchName(data.prefix, target), "branch name");
+        } else if (key === "." && target) {
+          event.preventDefault();
+          void copyText(issueKey(data.prefix, target), issueKey(data.prefix, target));
+        } else if (key === "b") {
+          event.preventDefault();
+          toggleLayout();
+        } else if (key === "a" && !openIssue) {
+          event.preventDefault();
+          selectAll();
+        } else if ((key === "backspace" || key === "delete") && targets.length > 0) {
+          event.preventDefault();
+          requestDelete(targets);
+        }
+        return;
+      }
+
+      const now = Date.now();
+      if (chord.current?.key === "g" && now - chord.current.at < 1000) {
+        chord.current = null;
+        if (key === "m" || key === "i") {
+          event.preventDefault();
+          goScope(key === "m" ? "mine" : "all");
+          return;
+        }
+      }
+
+      if (event.altKey) {
+        if (!openIssue && focused && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+          event.preventDefault();
+          reorder(focused, event.key === "ArrowUp" ? "up" : "down");
+        }
+        return;
+      }
+
+      if (event.key === "?") {
+        event.preventDefault();
+        setShortcutsOpen(true);
+        return;
+      }
+
+      if (event.shiftKey && !openIssue && ["j", "k", "arrowdown", "arrowup"].includes(key)) {
+        event.preventDefault();
+        extendSelection(key === "j" || key === "arrowdown" ? 1 : -1);
+        return;
+      }
+
+      switch (key) {
+        case "g":
+          chord.current = { key: "g", at: now };
+          return;
+        case "c":
+          event.preventDefault();
+          openCreate();
+          return;
+        case "/":
+          if (!openIssue) {
+            event.preventDefault();
+            focusIssueSearch();
+          }
+          return;
+        case "j":
+        case "arrowdown":
+          event.preventDefault();
+          if (openIssue) stepIssue(1);
+          else moveVertical(1);
+          return;
+        case "k":
+        case "arrowup":
+          event.preventDefault();
+          if (openIssue) stepIssue(-1);
+          else moveVertical(-1);
+          return;
+        case "arrowleft":
+        case "arrowright":
+          if (board && !openIssue) {
+            event.preventDefault();
+            moveFocusBoard(key === "arrowleft" ? -1 : 1, 0);
+          }
+          return;
+        case "x":
+          if (!openIssue && focused) {
+            event.preventDefault();
+            toggleSelect(focused.id);
+          }
+          return;
+        case "enter":
+        case "o":
+          if (key === "enter" && (event.target as HTMLElement).closest?.("button, a")) return;
+          if (!openIssue && focused) {
+            event.preventDefault();
+            showIssue(focused);
+          }
+          return;
+        case "escape":
+          if (openIssue) {
+            event.preventDefault();
+            closeIssue();
+          } else if (selectionActive) {
+            clearSelection();
+          } else if (query) {
+            setQuery("");
+          } else {
+            setFocusedId(null);
+          }
+          return;
+        case "i":
+          if (targets.length > 0) {
+            event.preventDefault();
+            toggleAssignMe(targets);
+          }
+          return;
+        case "d":
+          if (event.shiftKey && targets.length > 0) {
+            event.preventDefault();
+            pickFor("due");
+          }
+          return;
+      }
+
+      const property = HOTKEY_PROPS[key];
+      if (property && targets.length > 0) {
+        event.preventDefault();
+        pickFor(property);
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    target,
+    targets,
+    focused,
+    openIssue,
+    query,
+    board,
+    selectionActive,
+    data.prefix,
+    openCreate,
+    moveVertical,
+    moveFocusBoard,
+    stepIssue,
+    showIssue,
+    closeIssue,
+    reorder,
+    toggleAssignMe,
+    toggleSelect,
+    extendSelection,
+    selectAll,
+    clearSelection,
+    requestDelete,
+    toggleLayout,
+    goScope,
+    pickFor,
+    copyText,
+  ]);
+
+  // ---- Command menu -----------------------------------------------------
+  const commands: Command[] = useMemo(() => {
+    const list: Command[] = [];
+    if (targets.length > 0) {
+      const single = targets.length === 1 ? targets[0] : null;
+      const group = single ? issueKey(data.prefix, single) : `${targets.length} selected issues`;
+      const allMine = targets.every((i) => i.assignee_id === data.currentUser.id);
+      list.push(
+        {
+          id: "status",
+          group,
+          label: "Change status…",
+          page: "status",
+          shortcut: ["S"],
+          icon: <StatusIcon name={single?.status ?? "In progress"} />,
+        },
+        {
+          id: "priority",
+          group,
+          label: "Set priority…",
+          page: "priority",
+          shortcut: ["P"],
+          icon: <PriorityIcon value={single?.priority ?? 2} />,
+        },
+        { id: "assignee", group, label: "Assign to…", page: "assignee", shortcut: ["A"], icon: <UserRound className="size-3.5" /> },
+        {
+          id: "assign-me",
+          group,
+          label: allMine ? "Unassign from me" : "Assign to me",
+          shortcut: ["I"],
+          icon: <UserRound className="size-3.5" />,
+          run: () => toggleAssignMe(targets),
+        },
+        { id: "label", group, label: "Change label…", page: "label", shortcut: ["L"], icon: <Tag className="size-3.5" /> },
+        { id: "component", group, label: "Set component…", page: "component", icon: <Boxes className="size-3.5" /> },
+        { id: "owner", group, label: "Set owner company…", page: "owner", icon: <Building2 className="size-3.5" /> },
+        {
+          id: "due",
+          group,
+          label: "Set due date…",
+          page: "due",
+          shortcut: ["Shift", "D"],
+          keywords: "deadline",
+          icon: <CalendarDays className="size-3.5" />,
+        },
+        { id: "parent", group, label: "Set parent issue…", page: "parent", keywords: "sub-issue", icon: <ListTree className="size-3.5" /> }
+      );
+      const withParent = targets.filter((i) => i.parent_id);
+      if (withParent.length > 0) {
+        list.push({
+          id: "remove-parent",
+          group,
+          label: "Remove parent",
+          icon: <ListTree className="size-3.5" />,
+          run: () =>
+            void applyUpdates(
+              withParent.map((i) => ({ id: i.id, patch: { parent_id: null } })),
+              withParent.length > 1 ? `Removed parent from ${withParent.length} issues` : undefined
+            ),
+        });
+      }
+      if (single) {
+        const key = issueKey(data.prefix, single);
+        list.push(
+          { id: "add-sub-issue", group, label: "Add sub-issue", icon: <Plus className="size-3.5" />, run: () => createSubIssue(single) },
+          { id: "copy-id", group, label: "Copy issue ID", shortcut: [mod, "."], icon: <Copy className="size-3.5" />, run: () => copyText(key, key) },
+          {
+            id: "copy-link",
+            group,
+            label: "Copy issue link",
+            icon: <Link2 className="size-3.5" />,
+            run: () => copyText(`${window.location.origin}${pathname}?issue=${single.item_number}`, "link"),
+          },
+          {
+            id: "copy-branch",
+            group,
+            label: "Copy git branch name",
+            shortcut: [mod, "Shift", "."],
+            keywords: "git",
+            icon: <GitBranch className="size-3.5" />,
+            run: () => copyText(branchName(data.prefix, single), "branch name"),
+          }
+        );
+        if (!openIssue) {
+          list.push({ id: "open", group, label: "Open issue", shortcut: ["Enter"], icon: <CircleDot className="size-3.5" />, run: () => showIssue(single) });
+        }
+      } else {
+        list.push({ id: "clear-selection", group, label: "Clear selection", shortcut: ["Esc"], icon: <X className="size-3.5" />, run: clearSelection });
+      }
+      if (data.isAdmin) {
+        list.push({
+          id: "delete",
+          group,
+          label: single ? "Delete issue…" : `Delete ${targets.length} issues…`,
+          shortcut: [mod, "⌫"],
+          icon: <Trash2 className="size-3.5" />,
+          run: () => requestDelete(targets),
+        });
+      }
+    }
+
+    list.push(
+      { id: "create", group: "Issues", label: "Create new issue", shortcut: ["C"], icon: <SquarePen className="size-3.5" />, run: () => openCreate() },
+      { id: "search", group: "Issues", label: "Search issues", shortcut: ["/"], icon: <Search className="size-3.5" />, run: focusSearch }
+    );
+    if (!openIssue && visible.length > 0) {
+      list.push({ id: "select-all", group: "Issues", label: "Select all issues", shortcut: [mod, "A"], icon: <SquareCheck className="size-3.5" />, run: selectAll });
+    }
+
+    list.push(
+      { id: "go-mine", group: "Navigation", label: "Go to My issues", shortcut: ["G", "M"], icon: <UserRound className="size-3.5" />, run: () => goScope("mine") },
+      { id: "go-all", group: "Navigation", label: "Go to All issues", shortcut: ["G", "I"], icon: <CircleDot className="size-3.5" />, run: () => goScope("all") }
+    );
+    for (const saved of savedViews) {
+      list.push({ id: `view-${saved.id}`, group: "Navigation", label: `Open view: ${saved.name}`, icon: <Layers className="size-3.5" />, run: () => openSavedView(saved) });
+    }
+
+    list.push(
+      {
+        id: "layout",
+        group: "View",
+        label: board ? "Switch to list layout" : "Switch to board layout",
+        shortcut: [mod, "B"],
+        icon: board ? <Rows3 className="size-3.5" /> : <Columns3 className="size-3.5" />,
+        run: toggleLayout,
+      },
+      { id: "save-view", group: "View", label: "Save current view as…", icon: <Save className="size-3.5" />, run: () => setViewDialog({ mode: "create" }) }
+    );
+    if (loadedView && edited) {
+      list.push(
+        { id: "update-view", group: "View", label: `Save changes to “${loadedView.name}”`, icon: <Save className="size-3.5" />, run: () => updateSavedView(loadedView) },
+        { id: "reset-view", group: "View", label: `Reset “${loadedView.name}”`, icon: <RotateCcw className="size-3.5" />, run: resetSavedView }
+      );
+    }
+    list.push(
+      { id: "tab-active", group: "View", label: "Show active issues", icon: <Rows3 className="size-3.5" />, run: () => setView((v) => ({ ...v, tab: "active" })) },
+      { id: "tab-all", group: "View", label: "Show all issues", icon: <Rows3 className="size-3.5" />, run: () => setView((v) => ({ ...v, tab: "all" })) },
+      { id: "tab-done", group: "View", label: "Show done issues", icon: <Rows3 className="size-3.5" />, run: () => setView((v) => ({ ...v, tab: "done" })) },
+      ...(["status", "priority", "assignee", "label", "none"] as const)
+        .filter((groupBy) => !(board && groupBy === "none"))
+        .map((groupBy) => ({
+          id: `group-${groupBy}`,
+          group: "View",
+          label: groupBy === "none" ? "Remove grouping" : `${board ? "Columns" : "Group"} by ${groupBy}`,
+          icon: <LayoutGrid className="size-3.5" />,
+          run: () => setView((v) => ({ ...v, groupBy })),
+        })),
+      ...(["manual", "priority", "due", "updated", "created"] as const).map((orderBy) => ({
+        id: `order-${orderBy}`,
+        group: "View",
+        label: `Order by ${orderBy === "updated" ? "last updated" : orderBy === "due" ? "due date" : orderBy}`,
+        icon: <Rows3 className="size-3.5" />,
+        run: () => setView((v) => ({ ...v, orderBy })),
+      })),
+      {
+        id: "toggle-sub-issues",
+        group: "View",
+        label: view.showSubIssues ? "Hide sub-issues" : "Show sub-issues",
+        icon: <ListTree className="size-3.5" />,
+        run: () => setView((v) => ({ ...v, showSubIssues: !v.showSubIssues })),
+      },
+      { id: "clear-filters", group: "View", label: "Clear filters", icon: <ListFilter className="size-3.5" />, run: () => setView((v) => ({ ...v, filters: EMPTY_FILTERS })) }
+    );
+
+    for (const ws of data.workspaces) {
+      if (ws.id === data.workspace.id) continue;
+      list.push({ id: `ws-${ws.id}`, group: "Workspace", label: `Switch to ${ws.name}`, icon: <LayoutGrid className="size-3.5" />, run: () => router.push(`/workspaces/${ws.id}`) });
+    }
+    list.push({ id: "members", group: "Workspace", label: "Team members", icon: <Users className="size-3.5" />, run: () => setSettings("members") });
+    if (data.isAdmin) {
+      list.push(
+        { id: "labels", group: "Workspace", label: "Manage labels", icon: <Tag className="size-3.5" />, run: () => setSettings("labels") },
+        { id: "statuses", group: "Workspace", label: "Manage statuses", icon: <Workflow className="size-3.5" />, run: () => setSettings("statuses") },
+        { id: "components", group: "Workspace", label: "Manage components", icon: <Boxes className="size-3.5" />, run: () => setSettings("components") },
+        { id: "companies", group: "Workspace", label: "Manage companies", icon: <Building2 className="size-3.5" />, run: () => setSettings("companies") },
+        { id: "invite", group: "Workspace", label: "Invite people", icon: <UserPlus className="size-3.5" />, run: () => setSettings("invite") }
+      );
+    }
+    list.push(
+      { id: "all-workspaces", group: "Workspace", label: "All workspaces", icon: <LayoutGrid className="size-3.5" />, run: () => router.push("/workspaces") },
+      { id: "shortcuts", group: "Help", label: "Keyboard shortcuts", shortcut: ["?"], icon: <Keyboard className="size-3.5" />, run: () => setShortcutsOpen(true) },
+      { id: "logout", group: "Account", label: "Log out", icon: <LogOut className="size-3.5" />, run: () => void logout() }
+    );
+    return list;
+  }, [
+    targets,
+    openIssue,
+    visible.length,
+    data,
+    mod,
+    pathname,
+    router,
+    board,
+    savedViews,
+    loadedView,
+    edited,
+    openCreate,
+    createSubIssue,
+    applyUpdates,
+    view.showSubIssues,
+    setView,
+    showIssue,
+    toggleAssignMe,
+    copyText,
+    logout,
+    focusSearch,
+    clearSelection,
+    selectAll,
+    requestDelete,
+    goScope,
+    openSavedView,
+    toggleLayout,
+    updateSavedView,
+    resetSavedView,
+  ]);
+
+  const toggleGroup = useCallback(
+    (groupId: string) =>
+      setView((v) => ({
+        ...v,
+        collapsed: v.collapsed.includes(groupId) ? v.collapsed.filter((id) => id !== groupId) : [...v.collapsed, groupId],
+      })),
+    [setView]
+  );
+
+  const title = view.scope === "mine" ? "My issues" : "Issues";
+  const narrowed = !!query || activeFilterCount(view.filters) > 0;
+  const showEmpty = issueCount === 0 && (!board || narrowed || groups.length === 0);
+
+  return (
+    <div className="flex h-dvh overflow-hidden bg-app text-[13px] text-fg">
+      <TrackerSidebar
+        activeScope={loadedView ? null : view.scope}
+        onScope={goScope}
+        savedViews={savedViews}
+        activeViewId={loadedView?.id ?? null}
+        onOpenView={openSavedView}
+        onNewView={() => setViewDialog({ mode: "create" })}
+        onRenameView={(saved) => setViewDialog({ mode: "rename", view: saved })}
+        onUpdateView={updateSavedView}
+        onDeleteView={deleteSavedView}
+        counts={counts}
+        onCreate={() => openCreate()}
+        onSearch={() => setPaletteState({ open: true, page: null })}
+        onShortcuts={() => setShortcutsOpen(true)}
+        onSettings={setSettings}
+        mobileOpen={sidebarOpen}
+        onCloseMobile={() => setSidebarOpen(false)}
+      />
+
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden border-line bg-panel md:my-2 md:mr-2 md:rounded-lg md:border">
+        {issueParam && !openIssue && (
+          <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
+            <p className="text-[14px] font-medium text-fg-strong">Issue not found</p>
+            <p className="text-fg-muted">It may have been deleted, or the link is wrong.</p>
+            <button type="button" className={headerButtonClass} onClick={closeIssue}>
+              Back to issues
+            </button>
+          </div>
+        )}
+
+        {openIssue && (
+          <IssueView
+            key={openIssue.id}
+            issue={openIssue}
+            position={openIndex === -1 ? null : { index: openIndex, total: visible.length }}
+            onClose={closeIssue}
+            onStep={stepIssue}
+            onDelete={() => requestDelete([openIssue])}
+            onOpenIssue={(issue) => showIssue(issue)}
+            onCreateSubIssue={() => createSubIssue(openIssue)}
+          />
+        )}
+
+        <div className={issueParam ? "hidden" : "relative flex min-h-0 flex-1 flex-col"}>
+          <ViewHeader
+            title={title}
+            view={view}
+            setView={setView}
+            query={query}
+            setQuery={setQuery}
+            issueCount={issueCount}
+            onOpenSidebar={() => setSidebarOpen(true)}
+            savedView={loadedView}
+            edited={edited}
+            onSaveView={() => setViewDialog({ mode: "create" })}
+            onUpdateSavedView={() => loadedView && updateSavedView(loadedView)}
+            onResetSavedView={resetSavedView}
+          />
+          {showEmpty ? (
+            <EmptyState
+              filtered={narrowed || view.scope === "mine" || view.tab !== "all"}
+              onCreate={() => openCreate()}
+              onReset={() => {
+                setQuery("");
+                setView((v) => ({ ...v, filters: EMPTY_FILTERS, tab: "all", scope: "all" }));
+              }}
+            />
+          ) : board ? (
+            <IssueBoard
+              groups={groups}
+              view={view}
+              interaction={interaction}
+              scrollTarget={issueParam ? null : scrollTarget}
+              onToggleGroup={toggleGroup}
+              onCreateInGroup={createInGroup}
+            />
+          ) : (
+            <IssueList
+              groups={groups}
+              view={view}
+              interaction={interaction}
+              scrollTarget={issueParam ? null : scrollTarget}
+              onToggleGroup={toggleGroup}
+              onCreateInGroup={createInGroup}
+            />
+          )}
+          {selectionActive && (
+            <BulkBar
+              count={selectedIssues.length}
+              canDelete={data.isAdmin}
+              onClear={clearSelection}
+              onPick={(kind, anchor) => openProperty(kind, selectedIssues, anchor)}
+              onDelete={() => requestDelete(selectedIssues)}
+            />
+          )}
+        </div>
+      </div>
+
+      <CreateIssueDialog
+        open={createState.open}
+        onOpenChange={(open) => setCreateState((s) => ({ ...s, open }))}
+        preset={createState.preset}
+        onCreated={(issue) => focusIssue(issue.id)}
+        onView={(issue) => showIssue(issue)}
+      />
+      <CommandMenu
+        open={paletteState.open}
+        onOpenChange={(open) => setPaletteState((s) => ({ ...s, open }))}
+        commands={commands}
+        contextIssues={targets}
+        initialPage={paletteState.page}
+        onOpenIssue={(issue) => showIssue(issue)}
+      />
+      <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
+      <DeleteIssuesDialog
+        open={!!deleteTargets}
+        onOpenChange={(open) => !open && setDeleteTargets(null)}
+        label={deleteTargets?.length === 1 ? issueKey(data.prefix, deleteTargets[0]) : ""}
+        count={deleteTargets?.length ?? 0}
+        onConfirm={confirmDelete}
+      />
+      <SaveViewDialog
+        open={!!viewDialog}
+        onOpenChange={(open) => !open && setViewDialog(null)}
+        title={viewDialog?.mode === "rename" ? "Rename view" : "Save view"}
+        initialName={viewDialog?.mode === "rename" ? viewDialog.view.name : suggestedViewName}
+        submitLabel={viewDialog?.mode === "rename" ? "Rename" : "Save view"}
+        onSubmit={(name) => {
+          if (viewDialog?.mode === "rename") renameSavedView(viewDialog.view, name);
+          else saveViewAs(name);
+        }}
+      />
+
+      <ManageCategoriesDialog
+        open={settings === "labels"}
+        onOpenChange={(open) => !open && setSettings(null)}
+        workspaceId={data.workspace.id}
+        categories={data.categories}
+        onChanged={actions.refetchCategories}
+      />
+      <ManageComponentsDialog
+        open={settings === "components"}
+        onOpenChange={(open) => !open && setSettings(null)}
+        workspaceId={data.workspace.id}
+        components={data.components}
+        onChanged={actions.refetchComponents}
+      />
+      <ManageCompaniesDialog
+        open={settings === "companies"}
+        onOpenChange={(open) => !open && setSettings(null)}
+        workspaceId={data.workspace.id}
+        companies={data.companies}
+        onChanged={() => {
+          void actions.refetchCompanies();
+          void actions.refetchCompanyDomains();
+          void actions.refetchItems();
+        }}
+      />
+      <ManageStatusesDialog
+        open={settings === "statuses"}
+        onOpenChange={(open) => !open && setSettings(null)}
+        workspaceId={data.workspace.id}
+        statuses={data.statuses}
+        onChanged={actions.refetchStatuses}
+      />
+      <InviteMembersDialog
+        open={settings === "invite"}
+        onOpenChange={(open) => !open && setSettings(null)}
+        workspaceId={data.workspace.id}
+        companies={data.companies}
+        companyDomains={data.companyDomains}
+        onInvited={actions.refetchCompanyDomains}
+      />
+      <TeamMembersDialog
+        open={settings === "members"}
+        onOpenChange={(open) => !open && setSettings(null)}
+        members={data.members}
+      />
+    </div>
+  );
+}
+
+function EmptyState({ filtered, onCreate, onReset }: { filtered: boolean; onCreate: () => void; onReset: () => void }) {
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
+      <div className="flex size-12 items-center justify-center rounded-xl border border-line-strong bg-white/[0.02]">
+        <CircleDot className="size-5 text-fg-subtle" />
+      </div>
+      <p className="text-[14px] font-medium text-fg-strong">{filtered ? "No matching issues" : "No issues yet"}</p>
+      <p className="max-w-sm text-fg-muted">
+        {filtered ? "Try a different view or clear your filters." : "Create the first issue to start tracking work."}
+      </p>
+      <div className="flex gap-2">
+        {filtered && (
+          <button type="button" className={headerButtonClass} onClick={onReset}>
+            Show all issues
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={onCreate}
+          className="inline-flex h-7 items-center gap-1.5 rounded-md bg-brand px-2.5 text-[12.5px] font-medium text-white hover:bg-brand-hover"
+        >
+          <SquarePen className="size-3.5" /> New issue
+        </button>
+      </div>
+    </div>
+  );
+}
