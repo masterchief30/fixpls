@@ -8,6 +8,7 @@ import { issueKey, personName, statusMeta, type ViewState } from "@/lib/tracker"
 import { Avatar, LabelDot, Pill, PriorityIcon, StatusIcon, UnassignedIcon } from "./icons";
 import { useLongPress, type IssueInteraction, type ScrollTarget } from "./interaction";
 import { CellButton, DueChip, GroupIcon, SelectBox, SubIssueChips, shortDate } from "./issue-list";
+import { PullRequestChip } from "./pull-requests";
 import { RelationChips } from "./relations";
 import { useTracker } from "./tracker-provider";
 import { effectiveGroupBy, type IssueGroup } from "./view-model";
@@ -253,6 +254,7 @@ function IssueCard({ issue, view, interaction }: { issue: Item; view: ViewState;
           )}
           {display.due && <DueChip issue={issue} />}
           {display.relations && <RelationChips issue={issue} />}
+          {display.pullRequests && <PullRequestChip issue={issue} />}
           {display.subIssues && <SubIssueChips issue={issue} />}
           {display.label && category && groupBy !== "label" && (
             <CellButton kind="label" issue={issue} label="Label" className="rounded-full">

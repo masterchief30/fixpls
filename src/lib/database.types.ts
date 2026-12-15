@@ -6,6 +6,23 @@ export type Json =
   | { [key: string]: Json | undefined }
   | Json[];
 
+export type ActivityActionType =
+  | "created"
+  | "status_change"
+  | "category_change"
+  | "assignee_change"
+  | "title_change"
+  | "description_change"
+  | "owner_company_change"
+  | "reporter_update"
+  | "component_change"
+  | "priority_change"
+  | "parent_change"
+  | "due_date_change"
+  | "archive_change"
+  | "relation_change"
+  | "pull_request";
+
 export interface Database {
   public: {
     Tables: {
@@ -524,22 +541,9 @@ export interface Database {
         Row: {
           id: string;
           item_id: string;
-          user_id: string;
-          action_type:
-            | "created"
-            | "status_change"
-            | "category_change"
-            | "assignee_change"
-            | "title_change"
-            | "description_change"
-            | "owner_company_change"
-            | "reporter_update"
-            | "component_change"
-            | "priority_change"
-            | "parent_change"
-            | "due_date_change"
-            | "archive_change"
-            | "relation_change";
+          /** Null for entries written by GitHub. */
+          user_id: string | null;
+          action_type: ActivityActionType;
           from_value: string | null;
           to_value: string | null;
           created_at: string;
@@ -547,22 +551,8 @@ export interface Database {
         Insert: {
           id?: string;
           item_id: string;
-          user_id: string;
-          action_type:
-            | "created"
-            | "status_change"
-            | "category_change"
-            | "assignee_change"
-            | "title_change"
-            | "description_change"
-            | "owner_company_change"
-            | "reporter_update"
-            | "component_change"
-            | "priority_change"
-            | "parent_change"
-            | "due_date_change"
-            | "archive_change"
-            | "relation_change";
+          user_id: string | null;
+          action_type: ActivityActionType;
           from_value?: string | null;
           to_value?: string | null;
           created_at?: string;
@@ -570,25 +560,89 @@ export interface Database {
         Update: {
           id?: string;
           item_id?: string;
-          user_id?: string;
-          action_type?:
-            | "created"
-            | "status_change"
-            | "category_change"
-            | "assignee_change"
-            | "title_change"
-            | "description_change"
-            | "owner_company_change"
-            | "reporter_update"
-            | "component_change"
-            | "priority_change"
-            | "parent_change"
-            | "due_date_change"
-            | "archive_change"
-            | "relation_change";
+          user_id?: string | null;
+          action_type?: ActivityActionType;
           from_value?: string | null;
           to_value?: string | null;
           created_at?: string;
+        };
+      };
+      github_integrations: {
+        Row: {
+          workspace_id: string;
+          webhook_secret: string;
+          open_status: string | null;
+          review_status: string | null;
+          merge_status: string | null;
+          last_event_at: string | null;
+          last_event: string | null;
+          created_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          workspace_id: string;
+          webhook_secret?: string;
+          open_status?: string | null;
+          review_status?: string | null;
+          merge_status?: string | null;
+          last_event_at?: string | null;
+          last_event?: string | null;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          webhook_secret?: string;
+          open_status?: string | null;
+          review_status?: string | null;
+          merge_status?: string | null;
+          last_event_at?: string | null;
+          last_event?: string | null;
+        };
+      };
+      pull_requests: {
+        Row: {
+          id: string;
+          workspace_id: string;
+          item_id: string;
+          repository: string;
+          number: number;
+          title: string;
+          url: string;
+          state: "open" | "draft" | "merged" | "closed";
+          branch: string | null;
+          author: string | null;
+          closes: boolean;
+          merged_at: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          workspace_id: string;
+          item_id: string;
+          repository: string;
+          number: number;
+          title: string;
+          url: string;
+          state: "open" | "draft" | "merged" | "closed";
+          branch?: string | null;
+          author?: string | null;
+          closes?: boolean;
+          merged_at?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          title?: string;
+          url?: string;
+          state?: "open" | "draft" | "merged" | "closed";
+          branch?: string | null;
+          author?: string | null;
+          closes?: boolean;
+          merged_at?: string | null;
+          updated_at?: string;
         };
       };
       workspace_invites: {

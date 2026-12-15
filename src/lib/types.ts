@@ -22,6 +22,8 @@ export type Notification = Database["public"]["Tables"]["notifications"]["Row"];
 export type ItemFavorite = Database["public"]["Tables"]["item_favorites"]["Row"];
 export type IssueTemplate = Database["public"]["Tables"]["issue_templates"]["Row"];
 export type Attachment = Database["public"]["Tables"]["attachments"]["Row"];
+export type GithubIntegration = Database["public"]["Tables"]["github_integrations"]["Row"];
+export type PullRequest = Database["public"]["Tables"]["pull_requests"]["Row"];
 
 export type ItemStatus = Item["status"];
 

@@ -16,6 +16,7 @@ import {
   ItemRelation,
   Notification,
   Profile,
+  PullRequest,
   Status,
   WorkspaceMember,
 } from "@/lib/types";
@@ -86,6 +87,7 @@ export default async function WorkspacePage({ params }: PageProps) {
     { data: favorites },
     { data: templates },
     { data: subscriptions },
+    { data: pullRequests },
   ] = await Promise.all([
     getWorkspace(id),
     supabase
@@ -114,6 +116,8 @@ export default async function WorkspacePage({ params }: PageProps) {
     supabase.from("item_favorites").select("item_id").eq("workspace_id", id).eq("user_id", user.id).order("created_at"),
     supabase.from("issue_templates").select("*").eq("workspace_id", id).order("name"),
     supabase.from("item_subscriptions").select("item_id").eq("workspace_id", id).eq("user_id", user.id),
+    // Migration 0019; empty until it runs.
+    supabase.from("pull_requests").select("*").eq("workspace_id", id),
   ]);
 
   if (itemsError) {
@@ -162,6 +166,7 @@ export default async function WorkspacePage({ params }: PageProps) {
       initialFavorites={((favorites ?? []) as unknown as { item_id: string }[]).map((row) => row.item_id)}
       initialTemplates={(templates ?? []) as unknown as IssueTemplate[]}
       initialSubscriptions={((subscriptions ?? []) as unknown as { item_id: string }[]).map((row) => row.item_id)}
+      initialPullRequests={(pullRequests ?? []) as unknown as PullRequest[]}
     />
   );
 }

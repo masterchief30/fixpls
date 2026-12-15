@@ -480,6 +480,7 @@ export type DisplayProp =
   | "due"
   | "subIssues"
   | "relations"
+  | "pullRequests"
   | "created"
   | "updated"
   | "assignee";
@@ -537,6 +538,7 @@ export const DEFAULT_VIEW: ViewState = {
     due: true,
     subIssues: true,
     relations: true,
+    pullRequests: true,
     created: true,
     updated: false,
     assignee: true,

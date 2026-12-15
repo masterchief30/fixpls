@@ -31,6 +31,7 @@ import {
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
+import { pullRequestUrlFromRef } from "@/lib/github";
 import type { ActivityLog, Comment, CommentReaction, Item } from "@/lib/types";
 import {
   RELATION_KINDS,
@@ -56,6 +57,7 @@ import { Markdown, toggleTaskLine } from "./markdown";
 import { MarkdownField, type MarkdownFieldControls } from "./markdown-field";
 import { usePicker } from "./picker";
 import { useApplyUpdates, usePropertyPicker, type PropertyKind } from "./properties";
+import { PullRequestIcon, PullRequestsSection } from "./pull-requests";
 import { RELATION_STYLE, RelationsSection, useRelationPicker } from "./relations";
 import { toast } from "./toaster";
 import { useTracker, useTrackerActions } from "./tracker-provider";
@@ -267,6 +269,7 @@ export function IssueView({
             />
             <SubIssues issue={issue} onOpenIssue={onOpenIssue} onCreateSubIssue={onCreateSubIssue} />
             <RelationsSection issue={issue} onOpenIssue={onOpenIssue} />
+            <PullRequestsSection issue={issue} />
             <div className="mt-6 rounded-lg border border-line px-3 py-2 lg:hidden">
               <PropertiesPanel issue={issue} onOpenIssue={onOpenIssue} />
             </div>
@@ -871,6 +874,19 @@ function describeActivity(entry: ActivityLog): ReactNode {
         </>
       );
     }
+    case "pull_request": {
+      const ref = entry.to_value ?? "";
+      const url = pullRequestUrlFromRef(ref);
+      const link = url ? (
+        <a href={url} target="_blank" rel="noreferrer" className="text-fg-muted underline-offset-2 hover:text-fg hover:underline">
+          {ref}
+        </a>
+      ) : (
+        strong(ref)
+      );
+      const verb = { linked: "linked", merged: "merged", closed: "closed", reopened: "reopened" }[entry.from_value ?? ""] ?? "updated";
+      return <>{verb} pull request {link}</>;
+    }
     default:
       return "updated the issue";
   }
@@ -893,6 +909,10 @@ function ActivityIcon({ entry }: { entry: ActivityLog }) {
   if (entry.action_type === "due_date_change") return <CalendarDays className="size-3 text-fg-subtle" />;
   if (entry.action_type === "parent_change") return <ListTree className="size-3 text-fg-subtle" />;
   if (entry.action_type === "archive_change") return <Archive className="size-3 text-fg-subtle" />;
+  if (entry.action_type === "pull_request") {
+    const state = entry.from_value === "merged" ? "merged" : entry.from_value === "closed" ? "closed" : "open";
+    return <PullRequestIcon state={state} className="size-3" />;
+  }
   if (entry.action_type === "relation_change") {
     const relation = parseRelationValue(entry.to_value ?? entry.from_value);
     return relation ? <RelationIcon kind={relation.kind} className="size-3" /> : <Link2 className="size-3 text-fg-subtle" />;
@@ -1022,7 +1042,7 @@ function ActivityFeed({ issue, onOpenIssue }: { issue: Item; onOpenIssue: (issue
         ...activity.map((a) => ({ kind: "activity" as const, data: a })),
       ].sort((a, b) => a.data.created_at.localeCompare(b.data.created_at));
       setEntries(merged);
-      void ensureProfiles(merged.map((e) => e.data.user_id));
+      void ensureProfiles(merged.map((e) => e.data.user_id ?? ""));
     })();
     return () => {
       cancelled = true;
@@ -1110,7 +1130,7 @@ function ActivityFeed({ issue, onOpenIssue }: { issue: Item; onOpenIssue: (issue
                   <ActivityIcon entry={entry.data} />
                 </span>
                 <p className="min-w-0 flex-1">
-                  <span className="text-fg-muted">{data.personLabel(entry.data.user_id)}</span>{" "}
+                  <span className="text-fg-muted">{entry.data.user_id ? data.personLabel(entry.data.user_id) : "GitHub"}</span>{" "}
                   {describeActivity(entry.data)}
                   <span title={new Date(entry.data.created_at).toLocaleString()}> · {relative(entry.data.created_at)}</span>
                 </p>

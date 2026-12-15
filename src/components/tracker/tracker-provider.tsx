@@ -15,6 +15,7 @@ import {
   type ItemRelation,
   type Notification,
   type Profile,
+  type PullRequest,
   type Status,
   type WorkspaceMember,
 } from "@/lib/types";
@@ -116,6 +117,7 @@ export interface TrackerInit {
   initialFavorites: string[];
   initialTemplates: IssueTemplate[];
   initialSubscriptions: string[];
+  initialPullRequests: PullRequest[];
 }
 
 export interface TrackerData {
@@ -151,6 +153,8 @@ export interface TrackerData {
   templates: IssueTemplate[];
   /** Issues the current user gets notified about. */
   subscribedIds: Set<string>;
+  /** Linked GitHub pull requests per issue id, newest first. */
+  pullRequestsByItem: Map<string, PullRequest[]>;
 }
 
 export interface IssueUpdate {
@@ -173,6 +177,7 @@ export interface TrackerActions {
   /** Adds "itemId <kind> otherId" for each of `itemIds`. */
   addRelation: (kind: RelationKind, itemIds: string[], otherId: string) => Promise<boolean>;
   removeRelation: (relation: ItemRelation) => Promise<boolean>;
+  unlinkPullRequest: (pullRequest: PullRequest) => Promise<boolean>;
   markNotificationsRead: (ids: string[], read: boolean) => Promise<void>;
   deleteNotifications: (ids: string[]) => Promise<void>;
   toggleFavorite: (itemId: string) => Promise<boolean>;
@@ -247,6 +252,16 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
   const [templates, setTemplates] = useState<IssueTemplate[]>(init.initialTemplates);
   const [subscriptions, setSubscriptions] = useState<string[]>(init.initialSubscriptions);
   const subscribedIds = useMemo(() => new Set(subscriptions), [subscriptions]);
+  const [pullRequests, setPullRequests] = useState<PullRequest[]>(init.initialPullRequests);
+  const pullRequestsByItem = useMemo(() => {
+    const map = new Map<string, PullRequest[]>();
+    for (const pr of pullRequests.slice().sort((a, b) => b.created_at.localeCompare(a.created_at))) {
+      const list = map.get(pr.item_id);
+      if (list) list.push(pr);
+      else map.set(pr.item_id, [pr]);
+    }
+    return map;
+  }, [pullRequests]);
   const currentUserId = init.currentUser.id;
 
   const members = useMemo(
@@ -344,6 +359,7 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
       favoriteIds: visibleFavorites,
       templates,
       subscribedIds,
+      pullRequestsByItem,
     }),
     [
       activityVersion,
@@ -353,6 +369,7 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
       visibleFavorites,
       templates,
       subscribedIds,
+      pullRequestsByItem,
       init.workspace,
       init.workspaces,
       init.currentUser,
@@ -450,6 +467,11 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
   const refetchRelations = useCallback(async () => {
     const { data: rows, error } = await supabase.from("item_relations").select("*").eq("workspace_id", workspaceId);
     if (!error && rows) setRelations(rows as ItemRelation[]);
+  }, [supabase, workspaceId]);
+
+  const refetchPullRequests = useCallback(async () => {
+    const { data: rows, error } = await supabase.from("pull_requests").select("*").eq("workspace_id", workspaceId);
+    if (!error && rows) setPullRequests(rows as PullRequest[]);
   }, [supabase, workspaceId]);
 
   const refetchNotifications = useCallback(async () => {
@@ -967,6 +989,20 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
     [supabase, logRelation, refetchRelations]
   );
 
+  const unlinkPullRequest = useCallback(
+    async (pullRequest: PullRequest) => {
+      setPullRequests((previous) => previous.filter((pr) => pr.id !== pullRequest.id));
+      const { data: rows, error } = await supabase.from("pull_requests").delete().eq("id", pullRequest.id).select("id");
+      if (error || !rows?.length) {
+        toast.error("Couldn't unlink the pull request", error?.message ?? "It may already have been unlinked.");
+        await refetchPullRequests();
+        return false;
+      }
+      return true;
+    },
+    [supabase, refetchPullRequests]
+  );
+
   const markNotificationsRead = useCallback(
     async (ids: string[], read: boolean) => {
       const targets = new Set(
@@ -1141,6 +1177,21 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
     refetchSubscriptions,
   ]);
 
+  // Its own channel, so a database without migration 0019 can't break the others.
+  useEffect(() => {
+    const channel = supabase
+      .channel(`tracker-github-${workspaceId}`)
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "pull_requests", filter: `workspace_id=eq.${workspaceId}` },
+        () => refetchPullRequests()
+      )
+      .subscribe();
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [supabase, workspaceId, refetchPullRequests]);
+
   useEffect(() => {
     const channel = supabase
       .channel(`tracker-${workspaceId}`)
@@ -1204,6 +1255,7 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
       setSubscribed,
       addRelation,
       removeRelation,
+      unlinkPullRequest,
       markNotificationsRead,
       deleteNotifications,
       toggleFavorite,
@@ -1231,6 +1283,7 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
       setSubscribed,
       addRelation,
       removeRelation,
+      unlinkPullRequest,
       markNotificationsRead,
       deleteNotifications,
       toggleFavorite,

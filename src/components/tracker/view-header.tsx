@@ -403,6 +403,7 @@ const DISPLAY_PROPS: { value: DisplayProp; label: string }[] = [
   { value: "due", label: "Due date" },
   { value: "subIssues", label: "Sub-issues" },
   { value: "relations", label: "Relations" },
+  { value: "pullRequests", label: "Pull requests" },
   { value: "created", label: "Created" },
   { value: "updated", label: "Updated" },
   { value: "assignee", label: "Assignee" },

@@ -26,6 +26,13 @@ function getBaseCallbackUrl(origin?: string): string {
   return DEFAULT_LOCAL_CALLBACK;
 }
 
+/** The site's public address: NEXT_PUBLIC_SITE_URL, else the browser's current origin. */
+export function siteOrigin(): string {
+  const configured = normalizeSiteUrl(process.env.NEXT_PUBLIC_SITE_URL ?? "");
+  if (configured) return configured;
+  return typeof window !== "undefined" ? window.location.origin : "";
+}
+
 /** `origin` is needed on the server, where there's no window to read it from. */
 export function getAuthCallbackUrl(next?: string, origin?: string): string {
   const base = getBaseCallbackUrl(origin);

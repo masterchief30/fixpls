@@ -47,7 +47,7 @@ SUPABASE_SECRET_KEY=your-secret-key
 ```
 
 Find these in your Supabase project dashboard under **Project Settings > API**.
-Only the publishable key is used by this app right now. Keep the secret key server-only.
+The secret key is only used on the server, by the GitHub webhook (`SUPABASE_SERVICE_ROLE_KEY` works too). Never expose it to the browser.
 
 ### 4. Run Migrations
 

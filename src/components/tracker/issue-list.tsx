@@ -10,6 +10,7 @@ import { dueTitle, dueTone } from "./due-date";
 import { Avatar, LabelDot, Pill, PriorityIcon, ProgressRing, StatusIcon, UnassignedIcon } from "./icons";
 import { useLongPress, type IssueInteraction, type ScrollTarget } from "./interaction";
 import { usePropertyPicker, type PropertyKind } from "./properties";
+import { PullRequestChip } from "./pull-requests";
 import { RelationChips } from "./relations";
 import { useTracker } from "./tracker-provider";
 import type { IssueGroup } from "./view-model";
@@ -321,6 +322,7 @@ function IssueRow({ issue, view, interaction }: { issue: Item; view: ViewState; 
 
       <div className="hidden min-w-0 shrink items-center justify-end gap-1.5 md:flex">
         {display.relations && <RelationChips issue={issue} />}
+        {display.pullRequests && <PullRequestChip issue={issue} />}
         {display.subIssues && <SubIssueChips issue={issue} />}
         {display.label && category && (
           <CellButton kind="label" issue={issue} label="Label" className="rounded-full">

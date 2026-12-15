@@ -1,7 +1,19 @@
 "use client";
 
 import { formatDistanceToNowStrict } from "date-fns";
-import { AtSign, CheckCheck, Inbox, Mail, MailOpen, Menu, MessageSquare, MoreHorizontal, Trash2, UserRound } from "lucide-react";
+import {
+  AtSign,
+  CheckCheck,
+  GitPullRequest,
+  Inbox,
+  Mail,
+  MailOpen,
+  Menu,
+  MessageSquare,
+  MoreHorizontal,
+  Trash2,
+  UserRound,
+} from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Item, Notification } from "@/lib/types";
 import { issueKey } from "@/lib/tracker";
@@ -54,9 +66,31 @@ function describeNotification(notification: Notification) {
   }
 }
 
+/** Set by the database function github_record_pull_request on the changes it makes. */
+const GITHUB_PREFIX = "GitHub: ";
+
+/** What GitHub did, for changes it made ("pull request drawden/app#42 was merged"); null for people's changes. */
+function githubSource(notification: Notification) {
+  return !notification.actor_id && notification.body?.startsWith(GITHUB_PREFIX)
+    ? notification.body.slice(GITHUB_PREFIX.length)
+    : null;
+}
+
+function actorLabel(notification: Notification, data: TrackerData) {
+  if (notification.actor_id) return `${data.personLabel(notification.actor_id)} `;
+  return githubSource(notification) ? "GitHub " : "";
+}
+
 function NotificationIcon({ notification, data }: { notification: Notification; data: TrackerData }) {
   if (notification.actor_id) {
     return <Avatar name={data.personLabel(notification.actor_id)} seed={notification.actor_id} size={22} />;
+  }
+  if (githubSource(notification)) {
+    return (
+      <span className="flex size-[22px] items-center justify-center rounded-full bg-white/[0.06] text-fg-muted">
+        <GitPullRequest className="size-3" />
+      </span>
+    );
   }
   const Icon = notification.type === "mentioned" ? AtSign : notification.type === "commented" ? MessageSquare : UserRound;
   return (
@@ -169,6 +203,7 @@ export function InboxView({
             const selected = entry.issue.id === selectedIssueId;
             const ids = entry.notifications.map((n) => n.id);
             const key = issueKey(data.prefix, entry.issue);
+            const source = githubSource(latest);
             return (
               <li key={entry.issue.id} className="group relative border-b border-line/60">
                 <button
@@ -202,13 +237,15 @@ export function InboxView({
                       <StatusIcon name={entry.issue.status} size={11} />
                       <span className="shrink-0">{key}</span>
                       <span className="min-w-0 truncate">
-                        · {latest.actor_id ? `${data.personLabel(latest.actor_id)} ` : ""}
+                        · {actorLabel(latest, data)}
                         {describeNotification(latest)}
                         {entry.notifications.length > 1 && ` · ${entry.notifications.length} updates`}
                       </span>
                     </span>
                     {latest.body && (
-                      <span className="mt-1 line-clamp-2 text-[12.5px] leading-[1.45] text-fg-muted">{latest.body}</span>
+                      <span className="mt-1 line-clamp-2 text-[12.5px] leading-[1.45] text-fg-muted">
+                        {source ? source[0].toUpperCase() + source.slice(1) : latest.body}
+                      </span>
                     )}
                   </span>
                   {entry.unread && <span aria-label="Unread" className="mt-1.5 size-2 shrink-0 rounded-full bg-brand" />}

@@ -4,7 +4,7 @@ type Row = Record<string, unknown>;
 type MockError = { message: string; code?: string } | null;
 type MockResult = { data: unknown; error: MockError };
 
-const SEED_VERSION = "plsfix_demo_seeded_v4";
+const SEED_VERSION = "plsfix_demo_seeded_v5";
 
 function uuidv4() {
   if (typeof crypto !== "undefined" && crypto.randomUUID) {
@@ -256,16 +256,57 @@ function seed() {
       id: sid(703),
       workspace_id: wsId,
       user_id: DEMO_USER_ID,
-      actor_id: ALEX_ID,
+      actor_id: null,
       item_id: sid(102),
       comment_id: null,
       type: "status_changed",
       from_value: "In progress",
       to_value: "Fixed",
-      body: null,
+      body: "GitHub: pull request drawden/app#38 was merged",
       read_at: ago(40),
       created_at: ago(50),
     },
+  ]);
+  const pullRequest = (n: number, itemId: string, pr: Record<string, unknown>) => ({
+    id: sid(n),
+    workspace_id: wsId,
+    item_id: itemId,
+    repository: "drawden/app",
+    url: `https://github.com/drawden/app/pull/${pr.number}`,
+    closes: true,
+    merged_at: null,
+    ...pr,
+  });
+  setTable("pull_requests", [
+    pullRequest(900, sid(100), {
+      number: 42,
+      title: "Point auth emails at the production site",
+      state: "open",
+      branch: "dra-1-password-reset-email-links-to-localhost",
+      author: "alexkim",
+      created_at: ago(2),
+      updated_at: ago(1),
+    }),
+    pullRequest(901, sid(114), {
+      number: 42,
+      title: "Point auth emails at the production site",
+      state: "open",
+      branch: "dra-1-password-reset-email-links-to-localhost",
+      author: "alexkim",
+      closes: false,
+      created_at: ago(2),
+      updated_at: ago(1),
+    }),
+    pullRequest(902, sid(102), {
+      number: 38,
+      title: "Keep the table header visible while scrolling",
+      state: "merged",
+      branch: "dra-3-table-header-should-stay-visible-while-scrolling",
+      author: "demo-user",
+      merged_at: ago(50),
+      created_at: ago(70),
+      updated_at: ago(50),
+    }),
   ]);
   setTable("item_subscriptions", [
     ...[100, 102, 106, 114].map((n) => ({ item_id: sid(n), user_id: DEMO_USER_ID, workspace_id: wsId, created_at: ago(30) })),
@@ -363,6 +404,24 @@ function seed() {
       to_value: "related:DRA-5",
       created_at: ago(3),
     },
+    // GitHub writes activity without a user.
+    ...(
+      [
+        [605, 100, "pull_request", "linked", "drawden/app#42", 2],
+        [606, 114, "pull_request", "linked", "drawden/app#42", 2],
+        [607, 102, "pull_request", "linked", "drawden/app#38", 70],
+        [608, 102, "pull_request", "merged", "drawden/app#38", 50],
+        [609, 102, "status_change", "In progress", "Fixed", 50],
+      ] as const
+    ).map(([n, item, action, from, to, hours]) => ({
+      id: sid(n),
+      item_id: sid(item),
+      user_id: null,
+      action_type: action,
+      from_value: from,
+      to_value: to,
+      created_at: ago(hours),
+    })),
   ]);
   setTable("workspace_invites", []);
   setTable("company_domains", []);

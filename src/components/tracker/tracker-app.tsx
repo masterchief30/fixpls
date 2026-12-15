@@ -14,6 +14,7 @@ import {
   Columns3,
   Copy,
   GitBranch,
+  GitPullRequest,
   Inbox,
   Keyboard,
   Layers,
@@ -88,6 +89,7 @@ import { RelationIcon, relationIssueOptions, useAddRelation, useRelationPicker }
 import { SaveViewDialog } from "./save-view-dialog";
 import { ShortcutsDialog } from "./shortcuts-dialog";
 import { TrackerSidebar, type SettingsDialog, type SidebarPage } from "./sidebar";
+import { GithubSettingsDialog } from "./github-settings-dialog";
 import { TemplatesDialog } from "./templates-dialog";
 import { Toaster, toast } from "./toaster";
 import { TrackerProvider, useTracker, useTrackerActions, type TrackerInit } from "./tracker-provider";
@@ -1197,6 +1199,7 @@ function TrackerShell() {
         { id: "statuses", group: "Workspace", label: "Manage statuses", icon: <Workflow className="size-3.5" />, run: () => setSettings("statuses") },
         { id: "components", group: "Workspace", label: "Manage components", icon: <Boxes className="size-3.5" />, run: () => setSettings("components") },
         { id: "companies", group: "Workspace", label: "Manage companies", icon: <Building2 className="size-3.5" />, run: () => setSettings("companies") },
+        { id: "github", group: "Workspace", label: "Connect GitHub", icon: <GitPullRequest className="size-3.5" />, run: () => setSettings("github") },
         { id: "invite", group: "Workspace", label: "Invite people", icon: <UserPlus className="size-3.5" />, run: () => setSettings("invite") }
       );
     }
@@ -1476,6 +1479,7 @@ function TrackerShell() {
         onOpenChange={(open) => !open && setSettings(null)}
         members={data.members}
       />
+      <GithubSettingsDialog open={settings === "github"} onOpenChange={(open) => !open && setSettings(null)} />
       <TemplatesDialog
         open={settings === "templates"}
         onOpenChange={(open) => !open && setSettings(null)}

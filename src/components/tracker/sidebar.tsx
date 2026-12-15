@@ -10,6 +10,7 @@ import {
   ChevronDown,
   CircleDot,
   Columns3,
+  GitPullRequest,
   Inbox,
   Keyboard,
   LayoutGrid,
@@ -44,7 +45,7 @@ import {
 import { Avatar, Kbd, StatusIcon } from "./icons";
 import { useTracker, useTrackerActions } from "./tracker-provider";
 
-export type SettingsDialog = "labels" | "components" | "companies" | "statuses" | "invite" | "members" | "templates";
+export type SettingsDialog = "labels" | "components" | "companies" | "statuses" | "invite" | "members" | "templates" | "github";
 
 /** Sidebar entry for the page that's showing; null while a saved view is open. */
 export type SidebarPage = ViewScope | "inbox" | "archive";
@@ -400,6 +401,7 @@ export function TrackerSidebar({
                 <NavItem icon={<Workflow className="size-3.5" />} label="Statuses" onClick={go(() => onSettings("statuses"))} />
                 <NavItem icon={<Boxes className="size-3.5" />} label="Components" onClick={go(() => onSettings("components"))} />
                 <NavItem icon={<Building2 className="size-3.5" />} label="Companies" onClick={go(() => onSettings("companies"))} />
+                <NavItem icon={<GitPullRequest className="size-3.5" />} label="GitHub" onClick={go(() => onSettings("github"))} />
                 <NavItem icon={<UserPlus className="size-3.5" />} label="Invite people" onClick={go(() => onSettings("invite"))} />
               </nav>
             </>
