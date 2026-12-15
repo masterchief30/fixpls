@@ -4,7 +4,12 @@ import { claimPendingInvites } from "@/lib/invites";
 import { AppShell } from "@/components/app-shell";
 import { WorkspacesList } from "@/components/workspaces-list";
 
-export default async function WorkspacesPage() {
+export default async function WorkspacesPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const showAll = (await searchParams).all !== undefined;
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
 
@@ -39,6 +44,10 @@ export default async function WorkspacesPage() {
       user_role: row.role as "admin" | "member",
     };
   }) ?? [];
+
+  if (formatted.length === 1 && !showAll) {
+    redirect(`/workspaces/${formatted[0].id}`);
+  }
 
   return (
     <AppShell>

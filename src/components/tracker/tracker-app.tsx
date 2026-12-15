@@ -67,8 +67,6 @@ import {
   type ViewState,
 } from "@/lib/tracker";
 import { useStoredState } from "@/lib/use-stored-state";
-import { InviteMembersDialog } from "@/components/workspace-detail/invite-members-dialog";
-import { TeamMembersDialog } from "@/components/workspace-detail/team-members-dialog";
 import { ManageComponentsDialog } from "@/components/workspace-detail/manage-components-dialog";
 import { ManageStatusesDialog } from "@/components/workspace-detail/manage-statuses-dialog";
 import { ManageCategoriesDialog } from "@/components/workspace-detail/manage-categories-dialog";
@@ -90,6 +88,7 @@ import { SaveViewDialog } from "./save-view-dialog";
 import { ShortcutsDialog } from "./shortcuts-dialog";
 import { TrackerSidebar, type SettingsDialog, type SidebarPage } from "./sidebar";
 import { GithubSettingsDialog } from "./github-settings-dialog";
+import { MembersDialog } from "./members-dialog";
 import { TemplatesDialog } from "./templates-dialog";
 import { Toaster, toast } from "./toaster";
 import { TrackerProvider, useTracker, useTrackerActions, type TrackerInit } from "./tracker-provider";
@@ -1190,7 +1189,7 @@ function TrackerShell() {
       list.push({ id: `ws-${ws.id}`, group: "Workspace", label: `Switch to ${ws.name}`, icon: <LayoutGrid className="size-3.5" />, run: () => router.push(`/workspaces/${ws.id}`) });
     }
     list.push(
-      { id: "members", group: "Workspace", label: "Team members", icon: <Users className="size-3.5" />, run: () => setSettings("members") },
+      { id: "members", group: "Workspace", label: data.isAdmin ? "Manage members" : "Members", keywords: "team people", icon: <Users className="size-3.5" />, run: () => setSettings("members") },
       { id: "templates", group: "Workspace", label: "Manage issue templates", icon: <LayoutTemplate className="size-3.5" />, run: () => setSettings("templates") }
     );
     if (data.isAdmin) {
@@ -1204,7 +1203,7 @@ function TrackerShell() {
       );
     }
     list.push(
-      { id: "all-workspaces", group: "Workspace", label: "All workspaces", icon: <LayoutGrid className="size-3.5" />, run: () => router.push("/workspaces") },
+      { id: "all-workspaces", group: "Workspace", label: "All workspaces", icon: <LayoutGrid className="size-3.5" />, run: () => router.push("/workspaces?all") },
       { id: "shortcuts", group: "Help", label: "Keyboard shortcuts", shortcut: ["?"], icon: <Keyboard className="size-3.5" />, run: () => setShortcutsOpen(true) },
       { id: "logout", group: "Account", label: "Log out", icon: <LogOut className="size-3.5" />, run: () => void logout() }
     );
@@ -1466,18 +1465,10 @@ function TrackerShell() {
         statuses={data.statuses}
         onChanged={actions.refetchStatuses}
       />
-      <InviteMembersDialog
-        open={settings === "invite"}
+      <MembersDialog
+        open={settings === "members" || settings === "invite"}
+        inviting={settings === "invite"}
         onOpenChange={(open) => !open && setSettings(null)}
-        workspaceId={data.workspace.id}
-        companies={data.companies}
-        companyDomains={data.companyDomains}
-        onInvited={actions.refetchCompanyDomains}
-      />
-      <TeamMembersDialog
-        open={settings === "members"}
-        onOpenChange={(open) => !open && setSettings(null)}
-        members={data.members}
       />
       <GithubSettingsDialog open={settings === "github"} onOpenChange={(open) => !open && setSettings(null)} />
       <TemplatesDialog

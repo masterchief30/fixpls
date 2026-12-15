@@ -191,6 +191,7 @@ export interface TrackerActions {
   refetchCompanies: () => Promise<void>;
   refetchStatuses: () => Promise<void>;
   refetchCompanyDomains: () => Promise<void>;
+  refetchMembers: () => Promise<void>;
 }
 
 const DataContext = createContext<TrackerData | null>(null);
@@ -264,10 +265,12 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
   }, [pullRequests]);
   const currentUserId = init.currentUser.id;
 
+  const [memberRows, setMemberRows] = useState<Member[]>(init.initialMembers);
   const members = useMemo(
-    () => init.initialMembers.filter((m, i, all) => all.findIndex((c) => c.user_id === m.user_id) === i),
-    [init.initialMembers]
+    () => memberRows.filter((m, i, all) => all.findIndex((c) => c.user_id === m.user_id) === i),
+    [memberRows]
   );
+  const myRole = members.find((m) => m.user_id === currentUserId)?.role ?? init.userRole;
 
   const profilesById = useMemo(() => {
     const map = new Map<string, Profile>();
@@ -336,7 +339,7 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
       workspaces: init.workspaces,
       prefix: workspacePrefix(init.workspace.name),
       currentUser: init.currentUser,
-      isAdmin: init.userRole === "admin",
+      isAdmin: myRole === "admin",
       items,
       itemById,
       childrenById,
@@ -373,7 +376,7 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
       init.workspace,
       init.workspaces,
       init.currentUser,
-      init.userRole,
+      myRole,
       items,
       itemById,
       childrenById,
@@ -434,6 +437,23 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
     setItems(merged);
     void ensureProfiles(merged.flatMap((row) => [row.assignee_id ?? "", row.created_by]));
   }, [supabase, workspaceId, ensureProfiles]);
+
+  const refetchMembers = useCallback(async () => {
+    const { data: rows, error } = await supabase
+      .from("workspace_members")
+      .select("workspace_id, user_id, role, company_id, created_at")
+      .eq("workspace_id", workspaceId);
+    if (error || !rows) return;
+    const memberList = rows as WorkspaceMember[];
+    if (!memberList.some((m) => m.user_id === currentUserId)) {
+      window.location.assign("/workspaces");
+      return;
+    }
+    const ids = memberList.map((m) => m.user_id);
+    const { data: profiles } = await supabase.from("profiles").select("*").in("id", ids);
+    const byId = new Map(((profiles ?? []) as Profile[]).map((p) => [p.id, p]));
+    setMemberRows(memberList.map((m) => ({ ...m, profile: byId.get(m.user_id) ?? null })));
+  }, [supabase, workspaceId, currentUserId]);
 
   const refetchCategories = useCallback(async () => {
     const { data: rows } = await supabase.from("categories").select("*").eq("workspace_id", workspaceId).order("name");
@@ -1225,6 +1245,11 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
         { event: "*", schema: "public", table: "company_domains", filter: `workspace_id=eq.${workspaceId}` },
         () => refetchCompanyDomains()
       )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "workspace_members", filter: `workspace_id=eq.${workspaceId}` },
+        () => refetchMembers()
+      )
       .subscribe();
 
     return () => {
@@ -1239,6 +1264,7 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
     refetchComponents,
     refetchStatuses,
     refetchCompanyDomains,
+    refetchMembers,
   ]);
 
   const actions: TrackerActions = useMemo(
@@ -1269,6 +1295,7 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
       refetchCompanies,
       refetchStatuses,
       refetchCompanyDomains,
+      refetchMembers,
     }),
     [
       updateIssue,
@@ -1297,6 +1324,7 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
       refetchCompanies,
       refetchStatuses,
       refetchCompanyDomains,
+      refetchMembers,
     ]
   );
 

@@ -277,7 +277,7 @@ export function TrackerSidebar({
                   {ws.id === data.workspace.id && <Check className="size-3.5 text-fg-muted" />}
                 </DropdownMenuItem>
               ))}
-              <DropdownMenuItem onClick={() => router.push("/workspaces")} className="gap-2 text-[13px]">
+              <DropdownMenuItem onClick={() => router.push("/workspaces?all")} className="gap-2 text-[13px]">
                 <LayoutGrid className="size-3.5" />
                 All workspaces
               </DropdownMenuItem>

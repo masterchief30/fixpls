@@ -4,7 +4,7 @@ type Row = Record<string, unknown>;
 type MockError = { message: string; code?: string } | null;
 type MockResult = { data: unknown; error: MockError };
 
-const SEED_VERSION = "plsfix_demo_seeded_v5";
+const SEED_VERSION = "plsfix_demo_seeded_v6";
 
 function uuidv4() {
   if (typeof crypto !== "undefined" && crypto.randomUUID) {
@@ -74,6 +74,8 @@ function seed() {
     { id: DEMO_USER_ID, email: "demo@plsfix.io", full_name: "Demo User", avatar_url: null, created_at: ago(24 * 60), updated_at: ago(24 * 60) },
     { id: ALEX_ID, email: "alex@drawden.com", full_name: "Alex Kim", avatar_url: null, created_at: ago(24 * 50), updated_at: ago(24 * 50) },
     { id: SAM_ID, email: "sam@acme.co", full_name: "Sam Rivera", avatar_url: null, created_at: ago(24 * 40), updated_at: ago(24 * 40) },
+    // Has an account but isn't in the workspace, for trying out "Invite people".
+    { id: "demo-user-4", email: "jordan@drawden.com", full_name: "Jordan Lee", avatar_url: null, created_at: ago(24 * 5), updated_at: ago(24 * 5) },
   ]);
 
   setTable("companies", [
@@ -423,7 +425,36 @@ function seed() {
       created_at: ago(hours),
     })),
   ]);
-  setTable("workspace_invites", []);
+  setTable("workspace_invites", [
+    {
+      id: sid(950),
+      workspace_id: wsId,
+      email: "priya@acme.co",
+      invited_name: "Priya Shah",
+      role: "member",
+      company_id: client,
+      invited_by: DEMO_USER_ID,
+      token: sid(951),
+      expires_at: new Date(now + 11 * 86400000).toISOString(),
+      accepted_at: null,
+      accepted_by: null,
+      created_at: ago(24 * 3),
+    },
+    {
+      id: sid(952),
+      workspace_id: wsId,
+      email: "ops@acme.co",
+      invited_name: null,
+      role: "member",
+      company_id: client,
+      invited_by: DEMO_USER_ID,
+      token: sid(953),
+      expires_at: ago(24 * 2),
+      accepted_at: null,
+      accepted_by: null,
+      created_at: ago(24 * 16),
+    },
+  ]);
   setTable("company_domains", []);
   setTable(
     "item_component_links",
@@ -492,8 +523,15 @@ class MockQueryBuilder {
   }
 
   ilike(col: string, pattern: string) {
-    const escaped = pattern.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/%/g, ".*").replace(/_/g, ".");
-    const regex = new RegExp(`^${escaped}$`, "i");
+    let source = "";
+    for (let i = 0; i < pattern.length; i++) {
+      const c = pattern[i];
+      if (c === "\\" && i + 1 < pattern.length) source += pattern[++i].replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      else if (c === "%") source += ".*";
+      else if (c === "_") source += ".";
+      else source += c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    }
+    const regex = new RegExp(`^${source}$`, "i");
     this.filters.push((r) => regex.test(String(r[col] ?? "")));
     return this;
   }
@@ -831,6 +869,43 @@ class MockClient {
         data: (match?.company_id as string | null) ?? null,
         error: null,
       });
+    }
+
+    if (fn === "add_existing_workspace_member") {
+      const workspaceId = params?.p_workspace_id as string;
+      const email = String(params?.p_email ?? "").trim().toLowerCase();
+      const profile = getTable("profiles").find((p) => String(p.email ?? "").toLowerCase() === email);
+      if (!profile) return Promise.resolve({ data: { status: "no_account" }, error: null });
+      const members = getTable("workspace_members");
+      if (members.some((m) => m.workspace_id === workspaceId && m.user_id === profile.id)) {
+        return Promise.resolve({ data: { status: "already_member", user_id: profile.id }, error: null });
+      }
+      setTable("workspace_members", [
+        ...members,
+        {
+          workspace_id: workspaceId,
+          user_id: profile.id,
+          role: params?.p_role === "admin" ? "admin" : "member",
+          company_id: (params?.p_company_id as string | null) ?? null,
+          created_at: new Date().toISOString(),
+        },
+      ]);
+      return Promise.resolve({ data: { status: "added", user_id: profile.id }, error: null });
+    }
+
+    if (fn === "workspace_member_sign_ins") {
+      const workspaceId = params?.p_workspace_id as string;
+      const hoursAgo: Record<string, number> = { "demo-user-1": 0, "demo-user-2": 50 };
+      const rows = getTable("workspace_members")
+        .filter((m) => m.workspace_id === workspaceId)
+        .map((m) => {
+          const hours = hoursAgo[m.user_id as string];
+          return {
+            user_id: m.user_id,
+            last_sign_in_at: hours === undefined ? null : new Date(Date.now() - hours * 3600000).toISOString(),
+          };
+        });
+      return Promise.resolve({ data: rows, error: null });
     }
 
     return Promise.resolve({
