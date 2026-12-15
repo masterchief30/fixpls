@@ -10,7 +10,10 @@ import {
   Company,
   CompanyDomain,
   Component,
+  IssueTemplate,
   Item,
+  ItemRelation,
+  Notification,
   Profile,
   Status,
   WorkspaceMember,
@@ -76,6 +79,11 @@ export default async function WorkspacePage({ params }: PageProps) {
     { data: companyDomains },
     { data: items, error: itemsError },
     { data: members },
+    { data: relations },
+    { data: notifications },
+    { data: favorites },
+    { data: templates },
+    { data: subscriptions },
   ] = await Promise.all([
     getWorkspace(id),
     supabase
@@ -92,6 +100,18 @@ export default async function WorkspacePage({ params }: PageProps) {
       .from("workspace_members")
       .select("workspace_id, user_id, role, company_id, created_at")
       .eq("workspace_id", id),
+    // These tables come with migration 0017; until it runs they error and load as empty.
+    supabase.from("item_relations").select("*").eq("workspace_id", id),
+    supabase
+      .from("notifications")
+      .select("*")
+      .eq("workspace_id", id)
+      .eq("user_id", user.id)
+      .order("created_at", { ascending: false })
+      .limit(300),
+    supabase.from("item_favorites").select("item_id").eq("workspace_id", id).eq("user_id", user.id).order("created_at"),
+    supabase.from("issue_templates").select("*").eq("workspace_id", id).order("name"),
+    supabase.from("item_subscriptions").select("item_id").eq("workspace_id", id).eq("user_id", user.id),
   ]);
 
   if (itemsError) {
@@ -100,10 +120,12 @@ export default async function WorkspacePage({ params }: PageProps) {
 
   const safeItems = (items ?? []) as unknown as Item[];
   const rawMembers = (members ?? []) as unknown as WorkspaceMember[];
+  const safeNotifications = (notifications ?? []) as unknown as Notification[];
   const profileIds = Array.from(
     new Set([
       ...rawMembers.map((member) => member.user_id),
       ...safeItems.flatMap((item) => [item.created_by, item.assignee_id]).filter((v): v is string => Boolean(v)),
+      ...safeNotifications.map((n) => n.actor_id).filter((v): v is string => Boolean(v)),
     ])
   );
   const { data: profiles } =
@@ -133,6 +155,11 @@ export default async function WorkspacePage({ params }: PageProps) {
       initialCompanyDomains={(companyDomains ?? []) as unknown as CompanyDomain[]}
       initialMembers={rawMembers.map((member) => ({ ...member, profile: profilesById.get(member.user_id) ?? null }))}
       initialProfiles={safeProfiles}
+      initialRelations={(relations ?? []) as unknown as ItemRelation[]}
+      initialNotifications={safeNotifications}
+      initialFavorites={((favorites ?? []) as unknown as { item_id: string }[]).map((row) => row.item_id)}
+      initialTemplates={(templates ?? []) as unknown as IssueTemplate[]}
+      initialSubscriptions={((subscriptions ?? []) as unknown as { item_id: string }[]).map((row) => row.item_id)}
     />
   );
 }

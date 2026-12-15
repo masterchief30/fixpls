@@ -212,6 +212,7 @@ export interface Database {
           priority: number;
           parent_id: string | null;
           due_date: string | null;
+          archived_at: string | null;
         };
         Insert: {
           id?: string;
@@ -234,6 +235,7 @@ export interface Database {
           priority?: number;
           parent_id?: string | null;
           due_date?: string | null;
+          archived_at?: string | null;
         };
         Update: {
           id?: string;
@@ -256,6 +258,7 @@ export interface Database {
           priority?: number;
           parent_id?: string | null;
           due_date?: string | null;
+          archived_at?: string | null;
         };
       };
       item_component_links: {
@@ -305,6 +308,7 @@ export interface Database {
           user_id: string;
           body: string;
           created_at: string;
+          edited_at: string | null;
         };
         Insert: {
           id?: string;
@@ -312,6 +316,7 @@ export interface Database {
           user_id: string;
           body: string;
           created_at?: string;
+          edited_at?: string | null;
         };
         Update: {
           id?: string;
@@ -319,6 +324,200 @@ export interface Database {
           user_id?: string;
           body?: string;
           created_at?: string;
+          edited_at?: string | null;
+        };
+      };
+      comment_reactions: {
+        Row: {
+          comment_id: string;
+          user_id: string;
+          emoji: string;
+          created_at: string;
+        };
+        Insert: {
+          comment_id: string;
+          user_id?: string;
+          emoji: string;
+          created_at?: string;
+        };
+        Update: {
+          comment_id?: string;
+          user_id?: string;
+          emoji?: string;
+          created_at?: string;
+        };
+      };
+      item_relations: {
+        Row: {
+          id: string;
+          workspace_id: string;
+          item_id: string;
+          related_item_id: string;
+          type: "blocks" | "related" | "duplicate";
+          created_by: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          workspace_id: string;
+          item_id: string;
+          related_item_id: string;
+          type: "blocks" | "related" | "duplicate";
+          created_by?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          workspace_id?: string;
+          item_id?: string;
+          related_item_id?: string;
+          type?: "blocks" | "related" | "duplicate";
+          created_by?: string | null;
+          created_at?: string;
+        };
+      };
+      item_subscriptions: {
+        Row: {
+          item_id: string;
+          user_id: string;
+          workspace_id: string;
+          created_at: string;
+        };
+        Insert: {
+          item_id: string;
+          user_id?: string;
+          workspace_id: string;
+          created_at?: string;
+        };
+        Update: {
+          item_id?: string;
+          user_id?: string;
+          workspace_id?: string;
+          created_at?: string;
+        };
+      };
+      notifications: {
+        Row: {
+          id: string;
+          workspace_id: string;
+          user_id: string;
+          actor_id: string | null;
+          item_id: string;
+          comment_id: string | null;
+          type: "assigned" | "mentioned" | "commented" | "status_changed";
+          from_value: string | null;
+          to_value: string | null;
+          body: string | null;
+          read_at: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          workspace_id: string;
+          user_id: string;
+          actor_id?: string | null;
+          item_id: string;
+          comment_id?: string | null;
+          type: "assigned" | "mentioned" | "commented" | "status_changed";
+          from_value?: string | null;
+          to_value?: string | null;
+          body?: string | null;
+          read_at?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          read_at?: string | null;
+        };
+      };
+      item_favorites: {
+        Row: {
+          user_id: string;
+          item_id: string;
+          workspace_id: string;
+          created_at: string;
+        };
+        Insert: {
+          user_id?: string;
+          item_id: string;
+          workspace_id: string;
+          created_at?: string;
+        };
+        Update: {
+          user_id?: string;
+          item_id?: string;
+          workspace_id?: string;
+          created_at?: string;
+        };
+      };
+      issue_templates: {
+        Row: {
+          id: string;
+          workspace_id: string;
+          name: string;
+          title: string;
+          description: string | null;
+          status: string | null;
+          priority: number;
+          category_id: string | null;
+          component_id: string | null;
+          created_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          workspace_id: string;
+          name: string;
+          title?: string;
+          description?: string | null;
+          status?: string | null;
+          priority?: number;
+          category_id?: string | null;
+          component_id?: string | null;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          workspace_id?: string;
+          name?: string;
+          title?: string;
+          description?: string | null;
+          status?: string | null;
+          priority?: number;
+          category_id?: string | null;
+          component_id?: string | null;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+      };
+      attachments: {
+        Row: {
+          id: string;
+          workspace_id: string;
+          item_id: string | null;
+          path: string;
+          name: string;
+          content_type: string | null;
+          size: number | null;
+          uploaded_by: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          workspace_id: string;
+          item_id?: string | null;
+          path: string;
+          name: string;
+          content_type?: string | null;
+          size?: number | null;
+          uploaded_by?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          item_id?: string | null;
         };
       };
       activity_log: {
@@ -338,7 +537,9 @@ export interface Database {
             | "component_change"
             | "priority_change"
             | "parent_change"
-            | "due_date_change";
+            | "due_date_change"
+            | "archive_change"
+            | "relation_change";
           from_value: string | null;
           to_value: string | null;
           created_at: string;
@@ -359,7 +560,9 @@ export interface Database {
             | "component_change"
             | "priority_change"
             | "parent_change"
-            | "due_date_change";
+            | "due_date_change"
+            | "archive_change"
+            | "relation_change";
           from_value?: string | null;
           to_value?: string | null;
           created_at?: string;
@@ -380,7 +583,9 @@ export interface Database {
             | "component_change"
             | "priority_change"
             | "parent_change"
-            | "due_date_change";
+            | "due_date_change"
+            | "archive_change"
+            | "relation_change";
           from_value?: string | null;
           to_value?: string | null;
           created_at?: string;

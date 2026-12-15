@@ -10,12 +10,28 @@ import {
   type Company,
   type CompanyDomain,
   type Component,
+  type IssueTemplate,
   type Item,
+  type ItemRelation,
+  type Notification,
   type Profile,
   type Status,
   type WorkspaceMember,
 } from "@/lib/types";
-import { issueKey, normalizeItem, personName, priorityLabel, workspacePrefix } from "@/lib/tracker";
+import {
+  attachmentUrl,
+  duplicateStatus,
+  isDoneStatus,
+  issueKey,
+  newUuid,
+  normalizeItem,
+  personName,
+  priorityLabel,
+  relationFrom,
+  relationRow,
+  workspacePrefix,
+  type RelationKind,
+} from "@/lib/tracker";
 import { toast } from "./toaster";
 
 export type Member = WorkspaceMember & { profile: Profile | null };
@@ -36,8 +52,30 @@ export type IssuePatch = Partial<
     | "sort_order"
     | "parent_id"
     | "due_date"
+    | "archived_at"
   >
 >;
+
+/** A relation as seen from one issue, e.g. "blocked by" the issue `otherId`. */
+export interface RelationEntry {
+  relation: ItemRelation;
+  kind: RelationKind;
+  otherId: string;
+}
+
+export type TemplateDraft = Pick<
+  IssueTemplate,
+  "name" | "title" | "description" | "status" | "priority" | "category_id" | "component_id"
+>;
+
+export interface UploadedAttachment {
+  id: string;
+  url: string;
+  name: string;
+  image: boolean;
+}
+
+export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 
 export interface IssueDraft {
   title: string;
@@ -73,6 +111,11 @@ export interface TrackerInit {
   initialCompanyDomains: CompanyDomain[];
   initialMembers: Member[];
   initialProfiles: Profile[];
+  initialRelations: ItemRelation[];
+  initialNotifications: Notification[];
+  initialFavorites: string[];
+  initialTemplates: IssueTemplate[];
+  initialSubscriptions: string[];
 }
 
 export interface TrackerData {
@@ -99,6 +142,15 @@ export interface TrackerData {
   personLabel: (userId: string | null | undefined) => string;
   /** Bumped whenever this client writes comments or activity entries. */
   activityVersion: number;
+  relationsByItem: Map<string, RelationEntry[]>;
+  /** The current user's notifications in this workspace, newest first. */
+  notifications: Notification[];
+  unreadCount: number;
+  /** Favourite issue ids, oldest favourite first. */
+  favoriteIds: string[];
+  templates: IssueTemplate[];
+  /** Issues the current user gets notified about. */
+  subscribedIds: Set<string>;
 }
 
 export interface IssueUpdate {
@@ -114,7 +166,19 @@ export interface TrackerActions {
   deleteIssues: (ids: string[]) => Promise<string[]>;
   swapOrder: (moving: Item, target: Item, direction: "up" | "down") => Promise<void>;
   addComment: (itemId: string, body: string) => Promise<Comment | null>;
+  editComment: (commentId: string, body: string) => Promise<boolean>;
   deleteComment: (commentId: string) => Promise<boolean>;
+  toggleReaction: (commentId: string, emoji: string, add: boolean) => Promise<boolean>;
+  setSubscribed: (itemId: string, subscribed: boolean) => Promise<boolean>;
+  /** Adds "itemId <kind> otherId" for each of `itemIds`. */
+  addRelation: (kind: RelationKind, itemIds: string[], otherId: string) => Promise<boolean>;
+  removeRelation: (relation: ItemRelation) => Promise<boolean>;
+  markNotificationsRead: (ids: string[], read: boolean) => Promise<void>;
+  deleteNotifications: (ids: string[]) => Promise<void>;
+  toggleFavorite: (itemId: string) => Promise<boolean>;
+  saveTemplate: (draft: TemplateDraft, id?: string) => Promise<IssueTemplate | null>;
+  deleteTemplate: (id: string) => Promise<boolean>;
+  uploadAttachment: (file: File, itemId: string | null) => Promise<UploadedAttachment | null>;
   ensureProfiles: (ids: string[]) => Promise<void>;
   refetchItems: () => Promise<void>;
   refetchCategories: () => Promise<void>;
@@ -145,12 +209,24 @@ const COLUMN_MIGRATIONS = [
   { column: "priority", label: "Priority isn't", migration: "0015_item_priority.sql" },
   { column: "parent_id", label: "Sub-issues aren't", migration: "0016_sub_issues_and_due_dates.sql" },
   { column: "due_date", label: "Due dates aren't", migration: "0016_sub_issues_and_due_dates.sql" },
+  { column: "archived_at", label: "Archiving isn't", migration: "0017_inbox_relations_attachments.sql" },
 ];
 
 /** The migration a failed write needs, when the error is about a column that doesn't exist yet. */
 function missingMigration(message: string | undefined) {
   if (!message || !/(column|schema|exist)/i.test(message)) return null;
   return COLUMN_MIGRATIONS.find((entry) => message.includes(entry.column)) ?? null;
+}
+
+const MIGRATION_0017 = "0017_inbox_relations_attachments.sql";
+
+/** Error toast that points at migration 0017 when its tables or bucket don't exist yet. */
+function writeError(title: string, message: string | undefined) {
+  if (message && /(does not exist|could not find the table|schema cache|bucket not found)/i.test(message)) {
+    toast.error(title, `Run supabase migration ${MIGRATION_0017}, then try again.`);
+  } else {
+    toast.error(title, message);
+  }
 }
 
 export function TrackerProvider({ init, children }: { init: TrackerInit; children: ReactNode }) {
@@ -165,6 +241,13 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
   const [companyDomains, setCompanyDomains] = useState<CompanyDomain[]>(init.initialCompanyDomains);
   const [extraProfiles, setExtraProfiles] = useState<Profile[]>(init.initialProfiles);
   const [activityVersion, setActivityVersion] = useState(0);
+  const [relations, setRelations] = useState<ItemRelation[]>(init.initialRelations);
+  const [notifications, setNotifications] = useState<Notification[]>(init.initialNotifications);
+  const [favoriteIds, setFavoriteIds] = useState<string[]>(init.initialFavorites);
+  const [templates, setTemplates] = useState<IssueTemplate[]>(init.initialTemplates);
+  const [subscriptions, setSubscriptions] = useState<string[]>(init.initialSubscriptions);
+  const subscribedIds = useMemo(() => new Set(subscriptions), [subscriptions]);
+  const currentUserId = init.currentUser.id;
 
   const members = useMemo(
     () => init.initialMembers.filter((m, i, all) => all.findIndex((c) => c.user_id === m.user_id) === i),
@@ -210,6 +293,28 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
     [profilesById]
   );
 
+  const relationsByItem = useMemo(() => {
+    const map = new Map<string, RelationEntry[]>();
+    for (const relation of relations) {
+      for (const id of [relation.item_id, relation.related_item_id]) {
+        const side = relationFrom(id, relation);
+        if (!side || !itemById.has(id) || !itemById.has(side.otherId)) continue;
+        const list = map.get(id);
+        const entry = { relation, ...side };
+        if (list) list.push(entry);
+        else map.set(id, [entry]);
+      }
+    }
+    return map;
+  }, [relations, itemById]);
+
+  const visibleNotifications = useMemo(
+    () => notifications.filter((n) => itemById.has(n.item_id)),
+    [notifications, itemById]
+  );
+  const unreadCount = useMemo(() => visibleNotifications.filter((n) => !n.read_at).length, [visibleNotifications]);
+  const visibleFavorites = useMemo(() => favoriteIds.filter((id) => itemById.has(id)), [favoriteIds, itemById]);
+
   const data: TrackerData = useMemo(
     () => ({
       workspace: init.workspace,
@@ -233,9 +338,21 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
       companyById,
       personLabel,
       activityVersion,
+      relationsByItem,
+      notifications: visibleNotifications,
+      unreadCount,
+      favoriteIds: visibleFavorites,
+      templates,
+      subscribedIds,
     }),
     [
       activityVersion,
+      relationsByItem,
+      visibleNotifications,
+      unreadCount,
+      visibleFavorites,
+      templates,
+      subscribedIds,
       init.workspace,
       init.workspaces,
       init.currentUser,
@@ -330,6 +447,52 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
     if (rows) setCompanyDomains(rows as CompanyDomain[]);
   }, [supabase, workspaceId]);
 
+  const refetchRelations = useCallback(async () => {
+    const { data: rows, error } = await supabase.from("item_relations").select("*").eq("workspace_id", workspaceId);
+    if (!error && rows) setRelations(rows as ItemRelation[]);
+  }, [supabase, workspaceId]);
+
+  const refetchNotifications = useCallback(async () => {
+    const { data: rows, error } = await supabase
+      .from("notifications")
+      .select("*")
+      .eq("workspace_id", workspaceId)
+      .eq("user_id", currentUserId)
+      .order("created_at", { ascending: false })
+      .limit(300);
+    if (error || !rows) return;
+    setNotifications(rows as Notification[]);
+    void ensureProfiles((rows as Notification[]).map((n) => n.actor_id ?? ""));
+  }, [supabase, workspaceId, currentUserId, ensureProfiles]);
+
+  const refetchFavorites = useCallback(async () => {
+    const { data: rows, error } = await supabase
+      .from("item_favorites")
+      .select("item_id")
+      .eq("workspace_id", workspaceId)
+      .eq("user_id", currentUserId)
+      .order("created_at");
+    if (!error && rows) setFavoriteIds((rows as { item_id: string }[]).map((row) => row.item_id));
+  }, [supabase, workspaceId, currentUserId]);
+
+  const refetchSubscriptions = useCallback(async () => {
+    const { data: rows, error } = await supabase
+      .from("item_subscriptions")
+      .select("item_id")
+      .eq("workspace_id", workspaceId)
+      .eq("user_id", currentUserId);
+    if (!error && rows) setSubscriptions((rows as { item_id: string }[]).map((row) => row.item_id));
+  }, [supabase, workspaceId, currentUserId]);
+
+  const refetchTemplates = useCallback(async () => {
+    const { data: rows, error } = await supabase
+      .from("issue_templates")
+      .select("*")
+      .eq("workspace_id", workspaceId)
+      .order("name");
+    if (!error && rows) setTemplates(rows as IssueTemplate[]);
+  }, [supabase, workspaceId]);
+
   const logActivity = useCallback(
     async (itemId: string, actionType: ActivityType, from: string | null, to: string | null) => {
       const { error } = await supabase.from("activity_log").insert({
@@ -377,6 +540,9 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
       changes.push(["parent_change", key(before.parent_id), key(patch.parent_id)]);
     }
     if (changed("due_date")) changes.push(["due_date_change", before.due_date ?? null, patch.due_date ?? null]);
+    if (changed("archived_at")) {
+      changes.push(["archive_change", before.archived_at ? "archived" : null, patch.archived_at ? "archived" : null]);
+    }
     if (changed("title")) changes.push(["title_change", before.title, patch.title!]);
     if (changed("description")) changes.push(["description_change", before.description ?? "", patch.description ?? ""]);
     if (changed("reporter_name") || changed("reporter_email") || changed("reporter_source")) {
@@ -542,9 +708,10 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
       const linkResults = await Promise.all(linkWrites);
       for (const { error } of linkResults) if (error) console.error("Issue link write failed:", error.message);
       await logActivity(created.id, "created", null, created.title);
+      void refetchSubscriptions();
       return created;
     },
-    [supabase, workspaceId, init.currentUser.id, logActivity]
+    [supabase, workspaceId, init.currentUser.id, logActivity, refetchSubscriptions]
   );
 
   const deleteIssues = useCallback(
@@ -604,9 +771,10 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
         return null;
       }
       setActivityVersion((v) => v + 1);
+      void refetchSubscriptions();
       return row as Comment;
     },
-    [supabase, init.currentUser.id]
+    [supabase, init.currentUser.id, refetchSubscriptions]
   );
 
   const deleteComment = useCallback(
@@ -621,6 +789,357 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
     },
     [supabase]
   );
+
+  const editComment = useCallback(
+    async (commentId: string, body: string) => {
+      const { data: rows, error } = await supabase
+        .from("comments")
+        .update({ body, edited_at: new Date().toISOString() })
+        .eq("id", commentId)
+        .select("id");
+      if (error || !rows?.length) {
+        writeError(
+          "Couldn't edit comment",
+          error?.message ?? `Only the author can edit a comment. Editing needs supabase migration ${MIGRATION_0017}.`
+        );
+        return false;
+      }
+      setActivityVersion((v) => v + 1);
+      return true;
+    },
+    [supabase]
+  );
+
+  const toggleReaction = useCallback(
+    async (commentId: string, emoji: string, add: boolean) => {
+      const { error } = add
+        ? await supabase.from("comment_reactions").insert({ comment_id: commentId, user_id: currentUserId, emoji })
+        : await supabase
+            .from("comment_reactions")
+            .delete()
+            .eq("comment_id", commentId)
+            .eq("user_id", currentUserId)
+            .eq("emoji", emoji);
+      if (error && !/duplicate key/i.test(error.message)) {
+        writeError("Couldn't save reaction", error.message);
+        return false;
+      }
+      return true;
+    },
+    [supabase, currentUserId]
+  );
+
+  const setSubscribed = useCallback(
+    async (itemId: string, subscribed: boolean) => {
+      setSubscriptions((previous) =>
+        subscribed ? Array.from(new Set([...previous, itemId])) : previous.filter((id) => id !== itemId)
+      );
+      const { error } = subscribed
+        ? await supabase
+            .from("item_subscriptions")
+            .upsert(
+              { item_id: itemId, user_id: currentUserId, workspace_id: workspaceId },
+              { onConflict: "item_id,user_id", ignoreDuplicates: true }
+            )
+        : await supabase.from("item_subscriptions").delete().eq("item_id", itemId).eq("user_id", currentUserId);
+      if (error) {
+        writeError(subscribed ? "Couldn't subscribe" : "Couldn't unsubscribe", error.message);
+        await refetchSubscriptions();
+        return false;
+      }
+      return true;
+    },
+    [supabase, currentUserId, workspaceId, refetchSubscriptions]
+  );
+
+  const logRelation = useCallback(
+    async (row: Pick<ItemRelation, "item_id" | "related_item_id" | "type">, added: boolean) => {
+      const d = dataRef.current;
+      const entries = [row.item_id, row.related_item_id].flatMap((id) => {
+        const side = relationFrom(id, row);
+        const other = side ? d.itemById.get(side.otherId) : null;
+        if (!side || !other) return [];
+        const value = `${side.kind}:${issueKey(d.prefix, other)}`;
+        return [
+          {
+            item_id: id,
+            user_id: currentUserId,
+            action_type: "relation_change" as const,
+            from_value: added ? null : value,
+            to_value: added ? value : null,
+          },
+        ];
+      });
+      if (entries.length === 0) return;
+      const { error } = await supabase.from("activity_log").insert(entries);
+      if (error) console.error("Failed to log relation change:", error.message);
+      setActivityVersion((v) => v + 1);
+    },
+    [supabase, currentUserId]
+  );
+
+  const addRelation = useCallback(
+    async (kind: RelationKind, itemIds: string[], otherId: string) => {
+      const d = dataRef.current;
+      const existing = relations;
+      const rows = itemIds
+        .filter((id) => id !== otherId && d.itemById.has(id) && d.itemById.has(otherId))
+        .map((id) => relationRow(kind, id, otherId))
+        .filter(
+          (row, i, all) =>
+            all.findIndex((r) => r.item_id === row.item_id && r.related_item_id === row.related_item_id) === i &&
+            !existing.some(
+              (r) => r.item_id === row.item_id && r.related_item_id === row.related_item_id && r.type === row.type
+            )
+        );
+      // An issue is a duplicate of at most one other issue.
+      const duplicates = rows.filter((row) => row.type === "duplicate");
+      if (duplicates.length > 1 && new Set(duplicates.map((row) => row.item_id)).size < duplicates.length) {
+        toast.error("Couldn't mark duplicates", "An issue can only be a duplicate of one other issue.");
+        return false;
+      }
+      if (rows.length === 0) return true;
+
+      const replaced = existing.filter(
+        (r) => r.type === "duplicate" && duplicates.some((row) => row.item_id === r.item_id)
+      );
+      if (replaced.length > 0) {
+        const { error } = await supabase
+          .from("item_relations")
+          .delete()
+          .in(
+            "id",
+            replaced.map((r) => r.id)
+          );
+        if (error) {
+          writeError("Couldn't update duplicate", error.message);
+          return false;
+        }
+        for (const relation of replaced) void logRelation(relation, false);
+      }
+
+      const now = new Date().toISOString();
+      const optimistic: ItemRelation[] = rows.map((row) => ({
+        ...row,
+        id: newUuid(),
+        workspace_id: workspaceId,
+        created_by: currentUserId,
+        created_at: now,
+      }));
+      setRelations((previous) => [...previous.filter((r) => !replaced.includes(r)), ...optimistic]);
+
+      const { data: inserted, error } = await supabase.from("item_relations").insert(optimistic).select();
+      if (error) {
+        setRelations((previous) => previous.filter((r) => !optimistic.includes(r)));
+        writeError("Couldn't add relation", error.message);
+        await refetchRelations();
+        return false;
+      }
+      const saved = (inserted ?? []) as ItemRelation[];
+      setRelations((previous) => [...previous.filter((r) => !optimistic.includes(r) && !saved.some((s) => s.id === r.id)), ...saved]);
+      for (const row of rows) void logRelation(row, true);
+
+      // Duplicates are closed, like in Linear.
+      const closeTo = duplicateStatus(d.statusNames);
+      if (closeTo) {
+        const toClose = duplicates
+          .map((row) => d.itemById.get(row.item_id))
+          .filter((item): item is Item => !!item && !isDoneStatus(item.status));
+        if (toClose.length > 0) await updateIssues(toClose.map((item) => ({ id: item.id, patch: { status: closeTo } })));
+      }
+      return true;
+    },
+    [supabase, workspaceId, currentUserId, relations, logRelation, refetchRelations, updateIssues]
+  );
+
+  const removeRelation = useCallback(
+    async (relation: ItemRelation) => {
+      setRelations((previous) => previous.filter((r) => r.id !== relation.id));
+      const { data: rows, error } = await supabase.from("item_relations").delete().eq("id", relation.id).select("id");
+      if (error || !rows?.length) {
+        writeError("Couldn't remove relation", error?.message ?? "It may already have been removed.");
+        await refetchRelations();
+        return false;
+      }
+      void logRelation(relation, false);
+      return true;
+    },
+    [supabase, logRelation, refetchRelations]
+  );
+
+  const markNotificationsRead = useCallback(
+    async (ids: string[], read: boolean) => {
+      const targets = new Set(
+        notifications.filter((n) => ids.includes(n.id) && (read ? !n.read_at : !!n.read_at)).map((n) => n.id)
+      );
+      if (targets.size === 0) return;
+      const readAt = read ? new Date().toISOString() : null;
+      setNotifications((previous) => previous.map((n) => (targets.has(n.id) ? { ...n, read_at: readAt } : n)));
+      const { error } = await supabase
+        .from("notifications")
+        .update({ read_at: readAt })
+        .in("id", Array.from(targets));
+      if (error) {
+        writeError("Couldn't update notifications", error.message);
+        await refetchNotifications();
+      }
+    },
+    [supabase, notifications, refetchNotifications]
+  );
+
+  const deleteNotifications = useCallback(
+    async (ids: string[]) => {
+      if (ids.length === 0) return;
+      const gone = new Set(ids);
+      setNotifications((previous) => previous.filter((n) => !gone.has(n.id)));
+      const { error } = await supabase.from("notifications").delete().in("id", ids);
+      if (error) {
+        writeError("Couldn't delete notifications", error.message);
+        await refetchNotifications();
+      }
+    },
+    [supabase, refetchNotifications]
+  );
+
+  const toggleFavorite = useCallback(
+    async (itemId: string) => {
+      const wasFavorite = favoriteIds.includes(itemId);
+      setFavoriteIds((previous) => (wasFavorite ? previous.filter((id) => id !== itemId) : [...previous, itemId]));
+      const { error } = wasFavorite
+        ? await supabase.from("item_favorites").delete().eq("item_id", itemId).eq("user_id", currentUserId)
+        : await supabase
+            .from("item_favorites")
+            .insert({ item_id: itemId, user_id: currentUserId, workspace_id: workspaceId });
+      if (error && !/duplicate key/i.test(error.message)) {
+        writeError(wasFavorite ? "Couldn't remove favourite" : "Couldn't add favourite", error.message);
+        await refetchFavorites();
+        return false;
+      }
+      return true;
+    },
+    [supabase, favoriteIds, currentUserId, workspaceId, refetchFavorites]
+  );
+
+  const saveTemplate = useCallback(
+    async (draft: TemplateDraft, id?: string) => {
+      const payload = {
+        ...draft,
+        name: draft.name.trim(),
+        title: draft.title.trim(),
+        description: draft.description?.trim() || null,
+      };
+      const result = id
+        ? await supabase.from("issue_templates").update(payload).eq("id", id).select().single()
+        : await supabase
+            .from("issue_templates")
+            .insert({ ...payload, workspace_id: workspaceId, created_by: currentUserId })
+            .select()
+            .single();
+      if (result.error || !result.data) {
+        writeError("Couldn't save template", result.error?.message);
+        return null;
+      }
+      const saved = result.data as IssueTemplate;
+      setTemplates((previous) =>
+        [...previous.filter((t) => t.id !== saved.id), saved].sort((a, b) => a.name.localeCompare(b.name))
+      );
+      return saved;
+    },
+    [supabase, workspaceId, currentUserId]
+  );
+
+  const deleteTemplate = useCallback(
+    async (id: string) => {
+      const { data: rows, error } = await supabase.from("issue_templates").delete().eq("id", id).select("id");
+      if (error || !rows?.length) {
+        writeError("Couldn't delete template", error?.message);
+        return false;
+      }
+      setTemplates((previous) => previous.filter((t) => t.id !== id));
+      return true;
+    },
+    [supabase]
+  );
+
+  const uploadAttachment = useCallback(
+    async (file: File, itemId: string | null) => {
+      if (file.size > MAX_ATTACHMENT_BYTES) {
+        toast.error(`${file.name} is too large`, "Files can be up to 25 MB.");
+        return null;
+      }
+      const id = newUuid();
+      const safeName = file.name.replace(/[^\w.-]+/g, "_").slice(-120) || "file";
+      const path = `${workspaceId}/${id}/${safeName}`;
+      const { error: uploadError } = await supabase.storage
+        .from("attachments")
+        .upload(path, file, { contentType: file.type || undefined, upsert: false });
+      if (uploadError) {
+        writeError(`Couldn't upload ${file.name}`, uploadError.message);
+        return null;
+      }
+      const { error } = await supabase.from("attachments").insert({
+        id,
+        workspace_id: workspaceId,
+        item_id: itemId,
+        path,
+        name: file.name,
+        content_type: file.type || null,
+        size: file.size,
+        uploaded_by: currentUserId,
+      });
+      if (error) {
+        await supabase.storage.from("attachments").remove([path]);
+        writeError(`Couldn't upload ${file.name}`, error.message);
+        return null;
+      }
+      return { id, url: attachmentUrl(id), name: file.name, image: file.type.startsWith("image/") };
+    },
+    [supabase, workspaceId, currentUserId]
+  );
+
+  // Kept apart from the main channel so a missing migration 0017 can't break live issue updates.
+  useEffect(() => {
+    const channel = supabase
+      .channel(`tracker-collab-${workspaceId}`)
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "notifications", filter: `user_id=eq.${currentUserId}` },
+        () => refetchNotifications()
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "item_relations", filter: `workspace_id=eq.${workspaceId}` },
+        () => refetchRelations()
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "item_favorites", filter: `user_id=eq.${currentUserId}` },
+        () => refetchFavorites()
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "issue_templates", filter: `workspace_id=eq.${workspaceId}` },
+        () => refetchTemplates()
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "item_subscriptions", filter: `user_id=eq.${currentUserId}` },
+        () => refetchSubscriptions()
+      )
+      .subscribe();
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [
+    supabase,
+    workspaceId,
+    currentUserId,
+    refetchNotifications,
+    refetchRelations,
+    refetchFavorites,
+    refetchTemplates,
+    refetchSubscriptions,
+  ]);
 
   useEffect(() => {
     const channel = supabase
@@ -679,7 +1198,18 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
       deleteIssues,
       swapOrder,
       addComment,
+      editComment,
       deleteComment,
+      toggleReaction,
+      setSubscribed,
+      addRelation,
+      removeRelation,
+      markNotificationsRead,
+      deleteNotifications,
+      toggleFavorite,
+      saveTemplate,
+      deleteTemplate,
+      uploadAttachment,
       ensureProfiles,
       refetchItems,
       refetchCategories,
@@ -695,7 +1225,18 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
       deleteIssues,
       swapOrder,
       addComment,
+      editComment,
       deleteComment,
+      toggleReaction,
+      setSubscribed,
+      addRelation,
+      removeRelation,
+      markNotificationsRead,
+      deleteNotifications,
+      toggleFavorite,
+      saveTemplate,
+      deleteTemplate,
+      uploadAttachment,
       ensureProfiles,
       refetchItems,
       refetchCategories,

@@ -3,14 +3,17 @@
 import { useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import {
+  Archive,
   Boxes,
   Building2,
   Check,
   ChevronDown,
   CircleDot,
   Columns3,
+  Inbox,
   Keyboard,
   LayoutGrid,
+  LayoutTemplate,
   LogOut,
   MoreHorizontal,
   Pencil,
@@ -25,10 +28,12 @@ import {
   Users,
   UserRound,
   Workflow,
+  X,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
-import { personName, workspacePrefix, type SavedView, type ViewScope } from "@/lib/tracker";
+import type { Item } from "@/lib/types";
+import { issueKey, personName, workspacePrefix, type SavedView, type ViewScope } from "@/lib/tracker";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -36,15 +41,20 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Avatar, Kbd } from "./icons";
-import { useTracker } from "./tracker-provider";
+import { Avatar, Kbd, StatusIcon } from "./icons";
+import { useTracker, useTrackerActions } from "./tracker-provider";
 
-export type SettingsDialog = "labels" | "components" | "companies" | "statuses" | "invite" | "members";
+export type SettingsDialog = "labels" | "components" | "companies" | "statuses" | "invite" | "members" | "templates";
+
+/** Sidebar entry for the page that's showing; null while a saved view is open. */
+export type SidebarPage = ViewScope | "inbox" | "archive";
 
 interface SidebarProps {
-  /** Highlighted built-in view; null while a saved view is open. */
-  activeScope: ViewScope | null;
+  active: SidebarPage | null;
   onScope: (scope: ViewScope) => void;
+  onInbox: () => void;
+  onArchive: () => void;
+  onOpenIssue: (issue: Item) => void;
   savedViews: SavedView[];
   activeViewId: string | null;
   onOpenView: (view: SavedView) => void;
@@ -66,18 +76,22 @@ function NavItem({
   label,
   active,
   count,
+  highlightCount,
   onClick,
 }: {
   icon: ReactNode;
   label: string;
   active?: boolean;
   count?: number;
+  /** Shows the count as a badge, e.g. unread notifications. */
+  highlightCount?: boolean;
   onClick: () => void;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
+      aria-current={active ? "page" : undefined}
       className={cn(
         "flex h-7 w-full items-center gap-2.5 rounded-md px-2 text-left text-[13px] font-medium",
         active ? "bg-white/[0.07] text-fg-strong" : "text-fg-muted hover:bg-white/[0.04] hover:text-fg"
@@ -85,8 +99,45 @@ function NavItem({
     >
       <span className="flex size-4 shrink-0 items-center justify-center">{icon}</span>
       <span className="min-w-0 flex-1 truncate">{label}</span>
-      {count !== undefined && count > 0 && <span className="text-[12px] text-fg-subtle tabular-nums">{count}</span>}
+      {count !== undefined && count > 0 && (
+        <span
+          className={cn(
+            "text-[12px] tabular-nums",
+            highlightCount ? "rounded-full bg-brand px-1.5 text-[11px] leading-4 font-semibold text-white" : "text-fg-subtle"
+          )}
+        >
+          {count}
+        </span>
+      )}
     </button>
+  );
+}
+
+function FavoriteItem({ issue, onOpen }: { issue: Item; onOpen: () => void }) {
+  const data = useTracker();
+  const { toggleFavorite } = useTrackerActions();
+  const key = issueKey(data.prefix, issue);
+  return (
+    <div className="group/fav relative">
+      <button
+        type="button"
+        onClick={onOpen}
+        title={`${key} ${issue.title}`}
+        className="flex h-7 w-full items-center gap-2.5 rounded-md pr-7 pl-2 text-left text-[13px] font-medium text-fg-muted hover:bg-white/[0.04] hover:text-fg"
+      >
+        <StatusIcon name={issue.status} size={13} />
+        <span className="min-w-0 flex-1 truncate">{issue.title}</span>
+      </button>
+      <button
+        type="button"
+        aria-label={`Remove ${key} from favourites`}
+        title="Remove from favourites"
+        onClick={() => void toggleFavorite(issue.id)}
+        className="absolute top-1 right-1 flex size-5 items-center justify-center rounded text-fg-subtle opacity-0 group-hover/fav:opacity-100 hover:bg-white/[0.08] hover:text-fg focus-visible:opacity-100 max-md:opacity-100"
+      >
+        <X className="size-3.5" />
+      </button>
+    </div>
   );
 }
 
@@ -156,8 +207,11 @@ function WorkspaceBadge({ name, size = 20 }: { name: string; size?: number }) {
 }
 
 export function TrackerSidebar({
-  activeScope,
+  active,
   onScope,
+  onInbox,
+  onArchive,
+  onOpenIssue,
   savedViews,
   activeViewId,
   onOpenView,
@@ -178,6 +232,7 @@ export function TrackerSidebar({
   const [loggingOut, setLoggingOut] = useState(false);
   const me = data.profilesById.get(data.currentUser.id);
   const myName = me ? personName(me) : data.currentUser.email?.split("@")[0] ?? "You";
+  const favorites = data.favoriteIds.map((id) => data.itemById.get(id)).filter((issue): issue is Item => !!issue);
 
   const logout = async () => {
     setLoggingOut(true);
@@ -251,80 +306,105 @@ export function TrackerSidebar({
           </button>
         </div>
 
-        <nav className="mt-3 space-y-px">
-          <NavItem
-            icon={<UserRound className="size-3.5" />}
-            label="My issues"
-            active={activeScope === "mine"}
-            count={counts.mine}
-            onClick={go(() => onScope("mine"))}
-          />
-        </nav>
+        <div className="-mx-3 mt-3 min-h-0 flex-1 overflow-y-auto px-3 pb-2">
+          <nav className="space-y-px">
+            <NavItem
+              icon={<Inbox className="size-3.5" />}
+              label="Inbox"
+              active={active === "inbox"}
+              count={data.unreadCount}
+              highlightCount
+              onClick={go(onInbox)}
+            />
+            <NavItem
+              icon={<UserRound className="size-3.5" />}
+              label="My issues"
+              active={active === "mine"}
+              count={counts.mine}
+              onClick={go(() => onScope("mine"))}
+            />
+          </nav>
 
-        <p className="mt-5 mb-1 flex items-center gap-2 px-2 text-[12px] font-medium text-fg-subtle">
-          <WorkspaceBadge name={data.workspace.name} size={14} />
-          <span className="truncate">{data.workspace.name}</span>
-        </p>
-        <nav className="space-y-px">
-          <NavItem
-            icon={<CircleDot className="size-3.5" />}
-            label="Issues"
-            active={activeScope === "all"}
-            count={counts.all}
-            onClick={go(() => onScope("all"))}
-          />
-          <NavItem icon={<Users className="size-3.5" />} label="Members" onClick={go(() => onSettings("members"))} />
-        </nav>
+          {favorites.length > 0 && (
+            <>
+              <p className="mt-5 mb-1 px-2 text-[12px] font-medium text-fg-subtle">Favourites</p>
+              <nav className="space-y-px">
+                {favorites.map((issue) => (
+                  <FavoriteItem key={issue.id} issue={issue} onOpen={go(() => onOpenIssue(issue))} />
+                ))}
+              </nav>
+            </>
+          )}
 
-        <div className="group/views mt-5 mb-1 flex items-center pr-1 pl-2">
-          <p className="flex-1 text-[12px] font-medium text-fg-subtle">Views</p>
-          <button
-            type="button"
-            onClick={go(onNewView)}
-            aria-label="Save current view"
-            title="Save current view"
-            className="flex size-5 items-center justify-center rounded text-fg-subtle opacity-0 transition-opacity group-hover/views:opacity-100 hover:bg-white/[0.06] hover:text-fg focus-visible:opacity-100 max-md:opacity-100"
-          >
-            <Plus className="size-3.5" />
-          </button>
-        </div>
-        <nav className="space-y-px">
-          {savedViews.length === 0 && (
+          <p className="mt-5 mb-1 flex items-center gap-2 px-2 text-[12px] font-medium text-fg-subtle">
+            <WorkspaceBadge name={data.workspace.name} size={14} />
+            <span className="truncate">{data.workspace.name}</span>
+          </p>
+          <nav className="space-y-px">
+            <NavItem
+              icon={<CircleDot className="size-3.5" />}
+              label="Issues"
+              active={active === "all"}
+              count={counts.all}
+              onClick={go(() => onScope("all"))}
+            />
+            <NavItem icon={<Archive className="size-3.5" />} label="Archive" active={active === "archive"} onClick={go(onArchive)} />
+            <NavItem
+              icon={<LayoutTemplate className="size-3.5" />}
+              label="Templates"
+              onClick={go(() => onSettings("templates"))}
+            />
+            <NavItem icon={<Users className="size-3.5" />} label="Members" onClick={go(() => onSettings("members"))} />
+          </nav>
+
+          <div className="group/views mt-5 mb-1 flex items-center pr-1 pl-2">
+            <p className="flex-1 text-[12px] font-medium text-fg-subtle">Views</p>
             <button
               type="button"
               onClick={go(onNewView)}
-              className="flex h-7 w-full items-center gap-2.5 rounded-md px-2 text-left text-[12.5px] text-fg-subtle hover:bg-white/[0.04] hover:text-fg-muted"
+              aria-label="Save current view"
+              title="Save current view"
+              className="flex size-5 items-center justify-center rounded text-fg-subtle opacity-0 transition-opacity group-hover/views:opacity-100 hover:bg-white/[0.06] hover:text-fg focus-visible:opacity-100 max-md:opacity-100"
             >
-              <Plus className="size-3.5" /> Save current view
+              <Plus className="size-3.5" />
             </button>
+          </div>
+          <nav className="space-y-px">
+            {savedViews.length === 0 && (
+              <button
+                type="button"
+                onClick={go(onNewView)}
+                className="flex h-7 w-full items-center gap-2.5 rounded-md px-2 text-left text-[12.5px] text-fg-subtle hover:bg-white/[0.04] hover:text-fg-muted"
+              >
+                <Plus className="size-3.5" /> Save current view
+              </button>
+            )}
+            {savedViews.map((saved) => (
+              <SavedViewItem
+                key={saved.id}
+                view={saved}
+                active={saved.id === activeViewId}
+                onOpen={go(() => onOpenView(saved))}
+                onRename={() => onRenameView(saved)}
+                onUpdate={() => onUpdateView(saved)}
+                onDelete={() => onDeleteView(saved)}
+              />
+            ))}
+          </nav>
+
+          {data.isAdmin && (
+            <>
+              <p className="mt-5 mb-1 px-2 text-[12px] font-medium text-fg-subtle">Settings</p>
+              <nav className="space-y-px">
+                <NavItem icon={<Tag className="size-3.5" />} label="Labels" onClick={go(() => onSettings("labels"))} />
+                <NavItem icon={<Workflow className="size-3.5" />} label="Statuses" onClick={go(() => onSettings("statuses"))} />
+                <NavItem icon={<Boxes className="size-3.5" />} label="Components" onClick={go(() => onSettings("components"))} />
+                <NavItem icon={<Building2 className="size-3.5" />} label="Companies" onClick={go(() => onSettings("companies"))} />
+                <NavItem icon={<UserPlus className="size-3.5" />} label="Invite people" onClick={go(() => onSettings("invite"))} />
+              </nav>
+            </>
           )}
-          {savedViews.map((saved) => (
-            <SavedViewItem
-              key={saved.id}
-              view={saved}
-              active={saved.id === activeViewId}
-              onOpen={go(() => onOpenView(saved))}
-              onRename={() => onRenameView(saved)}
-              onUpdate={() => onUpdateView(saved)}
-              onDelete={() => onDeleteView(saved)}
-            />
-          ))}
-        </nav>
-
-        {data.isAdmin && (
-          <>
-            <p className="mt-5 mb-1 px-2 text-[12px] font-medium text-fg-subtle">Settings</p>
-            <nav className="space-y-px">
-              <NavItem icon={<Tag className="size-3.5" />} label="Labels" onClick={go(() => onSettings("labels"))} />
-              <NavItem icon={<Workflow className="size-3.5" />} label="Statuses" onClick={go(() => onSettings("statuses"))} />
-              <NavItem icon={<Boxes className="size-3.5" />} label="Components" onClick={go(() => onSettings("components"))} />
-              <NavItem icon={<Building2 className="size-3.5" />} label="Companies" onClick={go(() => onSettings("companies"))} />
-              <NavItem icon={<UserPlus className="size-3.5" />} label="Invite people" onClick={go(() => onSettings("invite"))} />
-            </nav>
-          </>
-        )}
-
-        <div className="flex-1" />
+        </div>
 
         <button
           type="button"

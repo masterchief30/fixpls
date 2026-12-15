@@ -3,6 +3,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
+  Archive,
+  ArchiveRestore,
+  Bell,
+  BellOff,
   Boxes,
   Building2,
   CalendarDays,
@@ -10,9 +14,11 @@ import {
   Columns3,
   Copy,
   GitBranch,
+  Inbox,
   Keyboard,
   Layers,
   LayoutGrid,
+  LayoutTemplate,
   Link2,
   ListFilter,
   ListTree,
@@ -24,6 +30,7 @@ import {
   Search,
   SquareCheck,
   SquarePen,
+  Star,
   Tag,
   Trash2,
   UserPlus,
@@ -33,13 +40,15 @@ import {
   X,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import type { Item } from "@/lib/types";
+import type { IssueTemplate, Item } from "@/lib/types";
+import { cn } from "@/lib/utils";
 import {
   DEFAULT_VIEW,
   DUE_FILTERS,
   EMPTY_FILTERS,
   NONE,
   NO_SAVED_VIEWS,
+  RELATION_KINDS,
   activeFilterCount,
   branchName,
   documentTitle,
@@ -51,6 +60,7 @@ import {
   priorityLabel,
   sameView,
   type OpenSavedView,
+  type RelationKind,
   type SavedView,
   type ViewScope,
   type ViewState,
@@ -67,15 +77,18 @@ import { CommandMenu, type Command } from "./command-menu";
 import { CreateIssueDialog, type DraftPreset } from "./create-issue-dialog";
 import { DeleteIssuesDialog } from "./delete-issues-dialog";
 import { PriorityIcon, StatusIcon } from "./icons";
+import { InboxView, groupNotifications, type InboxEntry, type InboxFilter } from "./inbox";
 import { useFinePointer, useIssueDrag, type IssueInteraction, type ScrollTarget } from "./interaction";
 import { IssueBoard } from "./issue-board";
 import { IssueList } from "./issue-list";
 import { IssueView } from "./issue-view";
 import { PickerProvider } from "./picker";
 import { useApplyUpdates, usePropertyPicker, type PropertyKind } from "./properties";
+import { RelationIcon, relationIssueOptions, useAddRelation, useRelationPicker } from "./relations";
 import { SaveViewDialog } from "./save-view-dialog";
 import { ShortcutsDialog } from "./shortcuts-dialog";
-import { TrackerSidebar, type SettingsDialog } from "./sidebar";
+import { TrackerSidebar, type SettingsDialog, type SidebarPage } from "./sidebar";
+import { TemplatesDialog } from "./templates-dialog";
 import { Toaster, toast } from "./toaster";
 import { TrackerProvider, useTracker, useTrackerActions, type TrackerInit } from "./tracker-provider";
 import { useModKey } from "./use-mod-key";
@@ -102,6 +115,15 @@ export function TrackerApp(init: TrackerInit) {
 }
 
 const HOTKEY_PROPS: Record<string, PropertyKind> = { s: "status", p: "priority", a: "assignee", l: "label" };
+/** Second key of the M chord, e.g. M then B marks the issue as blocked by another. */
+const RELATION_HOTKEYS: Record<string, RelationKind> = { b: "blocked_by", x: "blocks", r: "related", d: "duplicate_of" };
+const RELATION_KEYWORDS: Record<RelationKind, string> = {
+  blocked_by: "relation blocker dependency depends",
+  blocks: "relation blocker dependency",
+  related: "relation link",
+  duplicate_of: "relation dupe",
+  duplicated_by: "relation dupe",
+};
 
 function isTyping(target: EventTarget | null) {
   const el = target as HTMLElement | null;
@@ -174,7 +196,10 @@ function TrackerShell() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [deleteTargets, setDeleteTargets] = useState<Item[] | null>(null);
   const [viewDialog, setViewDialog] = useState<ViewDialogState>(null);
+  const [inboxFilter, setInboxFilter] = useState<InboxFilter>("all");
   const chord = useRef<{ key: string; at: number } | null>(null);
+  const addRelation = useAddRelation();
+  const { pickIssue: pickRelatedIssue, pickRelation } = useRelationPicker();
 
   // ---- Derived view -------------------------------------------------------
   const groups = useMemo(() => {
@@ -185,7 +210,7 @@ function TrackerShell() {
   const boardColumns = useMemo(() => groups.filter((g) => !view.collapsed.includes(g.id)), [groups, view.collapsed]);
   const issueCount = useMemo(() => groups.reduce((n, g) => n + g.issues.length, 0), [groups]);
   const counts = useMemo(() => {
-    const active = data.items.filter((i) => !isDoneStatus(i.status));
+    const active = data.items.filter((i) => !i.archived_at && !isDoneStatus(i.status));
     return { all: active.length, mine: active.filter((i) => i.assignee_id === data.currentUser.id).length };
   }, [data.items, data.currentUser.id]);
 
@@ -198,6 +223,17 @@ function TrackerShell() {
   const openIssue = issueParam ? data.items.find((i) => String(i.item_number) === issueParam) ?? null : null;
   const openIndex = openIssue ? visible.findIndex((i) => i.id === openIssue.id) : -1;
 
+  // ---- Inbox (URL driven: ?inbox, ?inbox&issue=N) ------------------------
+  const inboxOpen = searchParams.has("inbox");
+  const openIssueId = openIssue?.id ?? null;
+  const inboxEntries = useMemo(() => {
+    const entries = groupNotifications(data.notifications, data.itemById);
+    // Keep the open entry listed after opening it marks it read.
+    return inboxFilter === "unread" ? entries.filter((e) => e.unread || e.issue.id === openIssueId) : entries;
+  }, [data.notifications, data.itemById, inboxFilter, openIssueId]);
+  const inboxIndex = inboxOpen && openIssueId ? inboxEntries.findIndex((e) => e.issue.id === openIssueId) : -1;
+  const inboxEntry = inboxIndex === -1 ? null : inboxEntries[inboxIndex];
+
   const focusIssue = useCallback((id: string) => {
     setFocusedId(id);
     setScrollTarget((previous) => ({ id, token: (previous?.token ?? 0) + 1 }));
@@ -205,28 +241,90 @@ function TrackerShell() {
 
   const showIssue = useCallback(
     (issue: Item, mode: "push" | "replace" = "push") => {
-      const url = `${pathname}?issue=${issue.item_number}`;
+      const url = `${pathname}?${inboxOpen ? "inbox&" : ""}issue=${issue.item_number}`;
       if (mode === "push") window.history.pushState(null, "", url);
       else window.history.replaceState(null, "", url);
+      focusIssue(issue.id);
+    },
+    [pathname, inboxOpen, focusIssue]
+  );
+
+  /** Opens an issue in the list context, leaving the inbox. */
+  const showIssueInList = useCallback(
+    (issue: Item) => {
+      window.history.pushState(null, "", `${pathname}?issue=${issue.item_number}`);
       focusIssue(issue.id);
     },
     [pathname, focusIssue]
   );
 
   const closeIssue = useCallback(() => {
+    window.history.pushState(null, "", inboxOpen ? `${pathname}?inbox` : pathname);
+  }, [pathname, inboxOpen]);
+
+  const goList = useCallback(() => {
     window.history.pushState(null, "", pathname);
   }, [pathname]);
+
+  const goInbox = useCallback(() => {
+    window.history.pushState(null, "", `${pathname}?inbox`);
+  }, [pathname]);
+
+  const openInboxEntry = useCallback(
+    (entry: InboxEntry, mode: "push" | "replace" = "push") => showIssue(entry.issue, mode),
+    [showIssue]
+  );
+
+  // Opening a notification marks it read once; U can still mark it unread while it stays open.
+  const markedOpenId = useRef<string | null>(null);
+  useEffect(() => {
+    if (!inboxEntry) {
+      markedOpenId.current = null;
+      return;
+    }
+    if (markedOpenId.current === inboxEntry.issue.id) return;
+    markedOpenId.current = inboxEntry.issue.id;
+    const unread = inboxEntry.notifications.filter((n) => !n.read_at).map((n) => n.id);
+    if (unread.length > 0) void actions.markNotificationsRead(unread, true);
+  }, [inboxEntry, actions]);
+
+  const toggleInboxRead = useCallback(
+    (entry: InboxEntry) => {
+      const read = entry.unread;
+      void actions.markNotificationsRead(
+        entry.notifications.map((n) => n.id),
+        read
+      );
+      toast(read ? "Marked as read" : "Marked as unread");
+    },
+    [actions]
+  );
+
+  const deleteInboxEntry = useCallback(
+    (entry: InboxEntry) => {
+      const index = inboxEntries.findIndex((e) => e.issue.id === entry.issue.id);
+      const next = inboxEntries[index + 1] ?? inboxEntries[index - 1] ?? null;
+      void actions.deleteNotifications(entry.notifications.map((n) => n.id));
+      if (openIssueId === entry.issue.id) {
+        if (next) openInboxEntry(next, "replace");
+        else closeIssue();
+      }
+    },
+    [inboxEntries, actions, openIssueId, openInboxEntry, closeIssue]
+  );
 
   useEffect(() => {
     document.title = documentTitle(data.workspace.name, openIssue);
   }, [openIssue, data.workspace.name]);
 
   const focused = focusedId ? data.items.find((i) => i.id === focusedId) ?? null : null;
-  const target = openIssue ?? focused;
+  /** The issue list is on screen (no issue page, not the inbox). */
+  const inList = !issueParam && !inboxOpen;
+  const target = openIssue ?? (inList ? focused : null);
   /** What property shortcuts and commands act on: the selection, else the open or focused issue. */
   const targets = useMemo(
-    () => (!openIssue && selectionActive ? selectedIssues : target ? [target] : []),
-    [openIssue, selectionActive, selectedIssues, target]
+    () => (inList && selectionActive ? selectedIssues : target ? [target] : []),
+    [inList, selectionActive, selectedIssues, target]
   );
 
   // ---- Navigation ---------------------------------------------------------
@@ -307,11 +405,17 @@ function TrackerShell() {
 
   const stepIssue = useCallback(
     (delta: 1 | -1) => {
+      if (inboxOpen) {
+        const index = inboxIndex === -1 ? (delta === 1 ? 0 : inboxEntries.length - 1) : inboxIndex + delta;
+        const next = inboxEntries[index];
+        if (next) openInboxEntry(next, openIssueId ? "replace" : "push");
+        return;
+      }
       if (openIndex === -1) return;
       const next = visible[openIndex + delta];
       if (next) showIssue(next, "replace");
     },
-    [openIndex, visible, showIssue]
+    [inboxOpen, inboxIndex, inboxEntries, openInboxEntry, openIssueId, openIndex, visible, showIssue]
   );
 
   // ---- Selection ----------------------------------------------------------
@@ -436,20 +540,76 @@ function TrackerShell() {
     [actions, applyUpdates, data.currentUser.id, data.prefix]
   );
 
+  const toggleArchive = useCallback(
+    (issues: Item[]) => {
+      if (issues.length === 0) return;
+      const restore = issues.every((i) => i.archived_at);
+      const changing = issues.filter((i) => !!i.archived_at === restore);
+      const archived_at = restore ? null : new Date().toISOString();
+      const subject = changing.length === 1 ? issueKey(data.prefix, changing[0]) : `${changing.length} issues`;
+      void applyUpdates(
+        changing.map((i) => ({ id: i.id, patch: { archived_at } })),
+        `${restore ? "Restored" : "Archived"} ${subject}`
+      );
+      const gone = new Set(changing.map((i) => i.id));
+      setSelection((previous) => ({ ...previous, ids: previous.ids.filter((id) => !gone.has(id)) }));
+    },
+    [applyUpdates, data.prefix]
+  );
+
+  const toggleSubscribed = useCallback(
+    (issue: Item) => {
+      const subscribed = !data.subscribedIds.has(issue.id);
+      void actions.setSubscribed(issue.id, subscribed).then((ok) => {
+        if (ok) toast(`${subscribed ? "Subscribed to" : "Unsubscribed from"} ${issueKey(data.prefix, issue)}`);
+      });
+    },
+    [actions, data.subscribedIds, data.prefix]
+  );
+
+  const toggleFavorite = useCallback(
+    (issue: Item) => {
+      const favorite = !data.favoriteIds.includes(issue.id);
+      void actions.toggleFavorite(issue.id).then((ok) => {
+        if (ok) toast(`${favorite ? "Added" : "Removed"} ${issueKey(data.prefix, issue)} ${favorite ? "to" : "from"} favourites`);
+      });
+    },
+    [actions, data.favoriteIds, data.prefix]
+  );
+
+  /** Where a keyboard-opened picker for `targets` should appear. */
+  const anchorFor = useCallback(
+    (kind: PropertyKind) => {
+      const first = targets[0];
+      if (!first) return null;
+      if (inList && selectionActive) {
+        return visibleElement(`[data-bulk-prop="${kind}"]`) ?? visibleElement("[data-bulk-prop]");
+      }
+      if (openIssue) return visibleElement(`[data-detail-prop="${kind}"]`) ?? visibleElement("main textarea");
+      return (
+        visibleElement(`[data-issue-id="${first.id}"] [data-prop="${kind}"]`) ??
+        visibleElement(`[data-issue-id="${first.id}"]`)
+      );
+    },
+    [targets, inList, openIssue, selectionActive]
+  );
+
   const pickFor = useCallback(
     (kind: PropertyKind) => {
-      if (targets.length === 0) return;
-      const first = targets[0];
-      const anchor =
-        !openIssue && selectionActive
-          ? visibleElement(`[data-bulk-prop="${kind}"]`) ?? visibleElement("[data-bulk-prop]")
-          : openIssue
-            ? visibleElement(`[data-detail-prop="${kind}"]`) ?? visibleElement("main textarea")
-            : visibleElement(`[data-issue-id="${first.id}"] [data-prop="${kind}"]`) ??
-              visibleElement(`[data-issue-id="${first.id}"]`);
+      const anchor = anchorFor(kind);
       if (anchor) openProperty(kind, targets, anchor);
     },
-    [targets, openIssue, selectionActive, openProperty]
+    [anchorFor, targets, openProperty]
+  );
+
+  const pickRelationFor = useCallback(
+    (kind: RelationKind | null) => {
+      const anchor = anchorFor("status");
+      if (!anchor) return;
+      if (kind) pickRelatedIssue(kind, targets, anchor);
+      else pickRelation(targets, anchor);
+    },
+    [anchorFor, targets, pickRelatedIssue, pickRelation]
   );
 
   const requestDelete = useCallback(
@@ -487,9 +647,9 @@ function TrackerShell() {
   }, []);
 
   const focusSearch = useCallback(() => {
-    closeIssue();
+    goList();
     window.setTimeout(focusIssueSearch, 50);
-  }, [closeIssue]);
+  }, [goList]);
 
   const logout = useCallback(async () => {
     await createClient().auth.signOut();
@@ -500,26 +660,33 @@ function TrackerShell() {
   // ---- Views ----------------------------------------------------------------
   const goScope = useCallback(
     (scope: ViewScope) => {
-      closeIssue();
+      goList();
       setOpenSaved(null);
-      setBaseView((v) => ({ ...v, scope }));
+      setBaseView((v) => ({ ...v, scope, tab: v.tab === "archived" ? "active" : v.tab }));
     },
-    [closeIssue, setOpenSaved, setBaseView]
+    [goList, setOpenSaved, setBaseView]
   );
 
+  const goArchive = useCallback(() => {
+    goList();
+    clearSelection();
+    setOpenSaved(null);
+    setBaseView((v) => ({ ...v, scope: "all", tab: "archived" }));
+  }, [goList, clearSelection, setOpenSaved, setBaseView]);
+
   const toggleLayout = useCallback(() => {
-    if (openIssue) closeIssue();
+    if (openIssue || inboxOpen) goList();
     setView((v) => ({ ...v, layout: v.layout === "board" ? "list" : "board" }));
-  }, [openIssue, closeIssue, setView]);
+  }, [openIssue, inboxOpen, goList, setView]);
 
   const openSavedView = useCallback(
     (saved: SavedView) => {
-      closeIssue();
+      goList();
       setQuery("");
       clearSelection();
       setOpenSaved({ id: saved.id, view: saved.view });
     },
-    [closeIssue, clearSelection, setOpenSaved]
+    [goList, clearSelection, setOpenSaved]
   );
 
   const saveViewAs = useCallback(
@@ -611,7 +778,7 @@ function TrackerShell() {
         } else if (key === "b") {
           event.preventDefault();
           toggleLayout();
-        } else if (key === "a" && !openIssue) {
+        } else if (key === "a" && inList) {
           event.preventDefault();
           selectAll();
         } else if ((key === "backspace" || key === "delete") && targets.length > 0) {
@@ -622,17 +789,22 @@ function TrackerShell() {
       }
 
       const now = Date.now();
-      if (chord.current?.key === "g" && now - chord.current.at < 1000) {
-        chord.current = null;
-        if (key === "m" || key === "i") {
-          event.preventDefault();
-          goScope(key === "m" ? "mine" : "all");
-          return;
-        }
+      const pending = chord.current && now - chord.current.at < 1000 ? chord.current.key : null;
+      chord.current = null;
+      if (pending === "g" && ["m", "i", "n"].includes(key)) {
+        event.preventDefault();
+        if (key === "n") goInbox();
+        else goScope(key === "m" ? "mine" : "all");
+        return;
+      }
+      if (pending === "m" && RELATION_HOTKEYS[key] && targets.length > 0) {
+        event.preventDefault();
+        pickRelationFor(RELATION_HOTKEYS[key]);
+        return;
       }
 
       if (event.altKey) {
-        if (!openIssue && focused && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+        if (inList && focused && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
           event.preventDefault();
           reorder(focused, event.key === "ArrowUp" ? "up" : "down");
         }
@@ -645,55 +817,76 @@ function TrackerShell() {
         return;
       }
 
-      if (event.shiftKey && !openIssue && ["j", "k", "arrowdown", "arrowup"].includes(key)) {
+      if (event.shiftKey && inList && ["j", "k", "arrowdown", "arrowup"].includes(key)) {
         event.preventDefault();
         extendSelection(key === "j" || key === "arrowdown" ? 1 : -1);
         return;
       }
 
+      if (event.shiftKey && key === "s") {
+        if (target) {
+          event.preventDefault();
+          toggleSubscribed(target);
+        }
+        return;
+      }
+
       switch (key) {
         case "g":
-          chord.current = { key: "g", at: now };
+        case "m":
+          chord.current = { key, at: now };
           return;
         case "c":
           event.preventDefault();
           openCreate();
           return;
         case "/":
-          if (!openIssue) {
-            event.preventDefault();
-            focusIssueSearch();
-          }
+          event.preventDefault();
+          if (inList) focusIssueSearch();
+          else if (!openIssue || inboxOpen) focusSearch();
           return;
         case "j":
         case "arrowdown":
           event.preventDefault();
-          if (openIssue) stepIssue(1);
+          if (openIssue || inboxOpen) stepIssue(1);
           else moveVertical(1);
           return;
         case "k":
         case "arrowup":
           event.preventDefault();
-          if (openIssue) stepIssue(-1);
+          if (openIssue || inboxOpen) stepIssue(-1);
           else moveVertical(-1);
           return;
         case "arrowleft":
         case "arrowright":
-          if (board && !openIssue) {
+          if (board && inList) {
             event.preventDefault();
             moveFocusBoard(key === "arrowleft" ? -1 : 1, 0);
           }
           return;
         case "x":
-          if (!openIssue && focused) {
+          if (inList && focused) {
             event.preventDefault();
             toggleSelect(focused.id);
+          }
+          return;
+        case "u":
+          if (inboxEntry) {
+            event.preventDefault();
+            toggleInboxRead(inboxEntry);
+          }
+          return;
+        case "backspace":
+        case "delete":
+          if (inboxEntry) {
+            event.preventDefault();
+            deleteInboxEntry(inboxEntry);
           }
           return;
         case "enter":
         case "o":
           if (key === "enter" && (event.target as HTMLElement).closest?.("button, a")) return;
-          if (!openIssue && focused) {
+          if (inList && focused) {
             event.preventDefault();
             showIssue(focused);
           }
@@ -738,6 +931,9 @@ function TrackerShell() {
     targets,
     focused,
     openIssue,
+    inList,
+    inboxOpen,
+    inboxEntry,
     query,
     board,
     selectionActive,
@@ -757,7 +953,13 @@ function TrackerShell() {
     requestDelete,
     toggleLayout,
     goScope,
+    goInbox,
+    focusSearch,
     pickFor,
+    pickRelationFor,
+    toggleSubscribed,
+    toggleInboxRead,
+    deleteInboxEntry,
     copyText,
   ]);
 
@@ -822,8 +1024,52 @@ function TrackerShell() {
             ),
         });
       }
+      const relationOptions = relationIssueOptions(data, targets);
+      for (const { kind, action } of RELATION_KINDS) {
+        if (kind === "duplicated_by" && !single) continue;
+        const hotkey = Object.keys(RELATION_HOTKEYS).find((k) => RELATION_HOTKEYS[k] === kind);
+        list.push({
+          id: `relation-${kind}`,
+          group,
+          label: action,
+          keywords: RELATION_KEYWORDS[kind],
+          shortcut: hotkey ? ["M", hotkey.toUpperCase()] : undefined,
+          icon: <RelationIcon kind={kind} />,
+          choices: { placeholder: action, options: relationOptions, onSelect: (otherId) => void addRelation(kind, targets, otherId) },
+        });
+      }
+      const allArchived = targets.every((i) => i.archived_at);
+      list.push({
+        id: "archive",
+        group,
+        label: allArchived ? (single ? "Restore issue" : `Restore ${targets.length} issues`) : single ? "Archive issue" : `Archive ${targets.length} issues`,
+        keywords: "archive restore unarchive hide",
+        icon: allArchived ? <ArchiveRestore className="size-3.5" /> : <Archive className="size-3.5" />,
+        run: () => toggleArchive(targets),
+      });
       if (single) {
         const key = issueKey(data.prefix, single);
+        const subscribed = data.subscribedIds.has(single.id);
+        const favorite = data.favoriteIds.includes(single.id);
+        list.push(
+          {
+            id: "subscribe",
+            group,
+            label: subscribed ? "Unsubscribe from issue" : "Subscribe to issue",
+            shortcut: ["Shift", "S"],
+            keywords: "notifications notify follow watch",
+            icon: subscribed ? <BellOff className="size-3.5" /> : <Bell className="size-3.5" />,
+            run: () => toggleSubscribed(single),
+          },
+          {
+            id: "favorite",
+            group,
+            label: favorite ? "Remove from favourites" : "Add to favourites",
+            keywords: "favorite star pin",
+            icon: <Star className="size-3.5" />,
+            run: () => toggleFavorite(single),
+          }
+        );
         list.push(
           { id: "add-sub-issue", group, label: "Add sub-issue", icon: <Plus className="size-3.5" />, run: () => createSubIssue(single) },
           { id: "copy-id", group, label: "Copy issue ID", shortcut: [mod, "."], icon: <Copy className="size-3.5" />, run: () => copyText(key, key) },
@@ -866,13 +1112,25 @@ function TrackerShell() {
       { id: "create", group: "Issues", label: "Create new issue", shortcut: ["C"], icon: <SquarePen className="size-3.5" />, run: () => openCreate() },
       { id: "search", group: "Issues", label: "Search issues", shortcut: ["/"], icon: <Search className="size-3.5" />, run: focusSearch }
     );
-    if (!openIssue && visible.length > 0) {
+    for (const template of data.templates) {
+      list.push({
+        id: `template-${template.id}`,
+        group: "Issues",
+        label: `Create issue from template: ${template.name}`,
+        keywords: "template new",
+        icon: <LayoutTemplate className="size-3.5" />,
+        run: () => openCreate({ templateId: template.id }),
+      });
+    }
+    if (inList && visible.length > 0) {
       list.push({ id: "select-all", group: "Issues", label: "Select all issues", shortcut: [mod, "A"], icon: <SquareCheck className="size-3.5" />, run: selectAll });
     }
 
     list.push(
+      { id: "go-inbox", group: "Navigation", label: "Go to Inbox", shortcut: ["G", "N"], keywords: "notifications", icon: <Inbox className="size-3.5" />, run: goInbox },
       { id: "go-mine", group: "Navigation", label: "Go to My issues", shortcut: ["G", "M"], icon: <UserRound className="size-3.5" />, run: () => goScope("mine") },
-      { id: "go-all", group: "Navigation", label: "Go to All issues", shortcut: ["G", "I"], icon: <CircleDot className="size-3.5" />, run: () => goScope("all") }
+      { id: "go-all", group: "Navigation", label: "Go to All issues", shortcut: ["G", "I"], icon: <CircleDot className="size-3.5" />, run: () => goScope("all") },
+      { id: "go-archive", group: "Navigation", label: "Go to Archive", keywords: "archived", icon: <Archive className="size-3.5" />, run: goArchive }
     );
     for (const saved of savedViews) {
       list.push({ id: `view-${saved.id}`, group: "Navigation", label: `Open view: ${saved.name}`, icon: <Layers className="size-3.5" />, run: () => openSavedView(saved) });
@@ -929,7 +1187,10 @@ function TrackerShell() {
       if (ws.id === data.workspace.id) continue;
       list.push({ id: `ws-${ws.id}`, group: "Workspace", label: `Switch to ${ws.name}`, icon: <LayoutGrid className="size-3.5" />, run: () => router.push(`/workspaces/${ws.id}`) });
     }
-    list.push({ id: "members", group: "Workspace", label: "Team members", icon: <Users className="size-3.5" />, run: () => setSettings("members") });
+    list.push(
+      { id: "members", group: "Workspace", label: "Team members", icon: <Users className="size-3.5" />, run: () => setSettings("members") },
+      { id: "templates", group: "Workspace", label: "Manage issue templates", icon: <LayoutTemplate className="size-3.5" />, run: () => setSettings("templates") }
+    );
     if (data.isAdmin) {
       list.push(
         { id: "labels", group: "Workspace", label: "Manage labels", icon: <Tag className="size-3.5" />, run: () => setSettings("labels") },
@@ -948,6 +1209,7 @@ function TrackerShell() {
   }, [
     targets,
     openIssue,
+    inList,
     visible.length,
     data,
     mod,
@@ -971,10 +1233,16 @@ function TrackerShell() {
     selectAll,
     requestDelete,
     goScope,
+    goInbox,
+    goArchive,
     openSavedView,
     toggleLayout,
     updateSavedView,
     resetSavedView,
+    addRelation,
+    toggleArchive,
+    toggleSubscribed,
+    toggleFavorite,
   ]);
 
   const toggleGroup = useCallback(
@@ -986,15 +1254,45 @@ function TrackerShell() {
     [setView]
   );
 
-  const title = view.scope === "mine" ? "My issues" : "Issues";
+  const archive = view.tab === "archived";
+  const title = archive && !loadedView ? "Archive" : view.scope === "mine" ? "My issues" : "Issues";
   const narrowed = !!query || activeFilterCount(view.filters) > 0;
   const showEmpty = issueCount === 0 && (!board || narrowed || groups.length === 0);
+  const sidebarPage: SidebarPage | null = inboxOpen ? "inbox" : loadedView ? null : archive ? "archive" : view.scope;
+
+  const issueView = (issue: Item, inInbox: boolean) => (
+    <IssueView
+      key={issue.id}
+      issue={issue}
+      position={!inInbox && openIndex !== -1 ? { index: openIndex, total: visible.length } : null}
+      onClose={closeIssue}
+      onStep={stepIssue}
+      onDelete={() => requestDelete([issue])}
+      onOpenIssue={(other) => showIssue(other)}
+      onCreateSubIssue={() => createSubIssue(issue)}
+      onToggleArchive={() => toggleArchive([issue])}
+      closeLabel={inInbox ? "Back to inbox" : undefined}
+    />
+  );
+
+  const notFound = (
+    <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
+      <p className="text-[14px] font-medium text-fg-strong">Issue not found</p>
+      <p className="text-fg-muted">It may have been deleted, or the link is wrong.</p>
+      <button type="button" className={headerButtonClass} onClick={closeIssue}>
+        {inboxOpen ? "Back to inbox" : "Back to issues"}
+      </button>
+    </div>
+  );
 
   return (
     <div className="flex h-dvh overflow-hidden bg-app text-[13px] text-fg">
       <TrackerSidebar
-        activeScope={loadedView ? null : view.scope}
+        active={sidebarPage}
         onScope={goScope}
+        onInbox={goInbox}
+        onArchive={goArchive}
+        onOpenIssue={showIssueInList}
         savedViews={savedViews}
         activeViewId={loadedView?.id ?? null}
         onOpenView={openSavedView}
@@ -1012,30 +1310,37 @@ function TrackerShell() {
       />
 
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden border-line bg-panel md:my-2 md:mr-2 md:rounded-lg md:border">
-        {issueParam && !openIssue && (
-          <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
-            <p className="text-[14px] font-medium text-fg-strong">Issue not found</p>
-            <p className="text-fg-muted">It may have been deleted, or the link is wrong.</p>
-            <button type="button" className={headerButtonClass} onClick={closeIssue}>
-              Back to issues
-            </button>
+        {inboxOpen && (
+          <div className="flex min-h-0 flex-1">
+            <InboxView
+              entries={inboxEntries}
+              filter={inboxFilter}
+              onFilterChange={setInboxFilter}
+              selectedIssueId={openIssueId}
+              onOpen={(entry) => openInboxEntry(entry, issueParam ? "replace" : "push")}
+              onOpenSidebar={() => setSidebarOpen(true)}
+              className={cn("w-full shrink-0 border-line lg:w-[380px] lg:border-r", issueParam && "hidden lg:flex")}
+            />
+            <div className={cn("min-w-0 flex-1 flex-col", issueParam ? "flex" : "hidden lg:flex")}>
+              {openIssue ? (
+                issueView(openIssue, true)
+              ) : issueParam ? (
+                notFound
+              ) : (
+                <div className="flex flex-1 flex-col items-center justify-center gap-2 text-center">
+                  <Inbox className="size-8 text-fg-subtle" strokeWidth={1.5} />
+                  <p className="text-fg-muted">
+                    {data.unreadCount > 0 ? `${data.unreadCount} unread` : "You're all caught up"}
+                  </p>
+                </div>
+              )}
+            </div>
           </div>
         )}
 
-        {openIssue && (
-          <IssueView
-            key={openIssue.id}
-            issue={openIssue}
-            position={openIndex === -1 ? null : { index: openIndex, total: visible.length }}
-            onClose={closeIssue}
-            onStep={stepIssue}
-            onDelete={() => requestDelete([openIssue])}
-            onOpenIssue={(issue) => showIssue(issue)}
-            onCreateSubIssue={() => createSubIssue(openIssue)}
-          />
-        )}
+        {!inboxOpen && issueParam && (openIssue ? issueView(openIssue, false) : notFound)}
 
-        <div className={issueParam ? "hidden" : "relative flex min-h-0 flex-1 flex-col"}>
+        <div className={!inList ? "hidden" : "relative flex min-h-0 flex-1 flex-col"}>
           <ViewHeader
             title={title}
             view={view}
@@ -1052,6 +1357,7 @@ function TrackerShell() {
           />
           {showEmpty ? (
             <EmptyState
+              archive={archive && !narrowed}
               filtered={narrowed || view.scope === "mine" || view.tab !== "all"}
               onCreate={() => openCreate()}
               onReset={() => {
@@ -1064,7 +1370,7 @@ function TrackerShell() {
               groups={groups}
               view={view}
               interaction={interaction}
-              scrollTarget={issueParam ? null : scrollTarget}
+              scrollTarget={inList ? scrollTarget : null}
               onToggleGroup={toggleGroup}
               onCreateInGroup={createInGroup}
             />
@@ -1073,7 +1379,7 @@ function TrackerShell() {
               groups={groups}
               view={view}
               interaction={interaction}
-              scrollTarget={issueParam ? null : scrollTarget}
+              scrollTarget={inList ? scrollTarget : null}
               onToggleGroup={toggleGroup}
               onCreateInGroup={createInGroup}
             />
@@ -1170,11 +1476,39 @@ function TrackerShell() {
         onOpenChange={(open) => !open && setSettings(null)}
         members={data.members}
       />
+      <TemplatesDialog
+        open={settings === "templates"}
+        onOpenChange={(open) => !open && setSettings(null)}
+        onUseTemplate={(template: IssueTemplate) => openCreate({ templateId: template.id })}
+      />
     </div>
   );
 }
 
-function EmptyState({ filtered, onCreate, onReset }: { filtered: boolean; onCreate: () => void; onReset: () => void }) {
+function EmptyState({
+  archive,
+  filtered,
+  onCreate,
+  onReset,
+}: {
+  archive: boolean;
+  filtered: boolean;
+  onCreate: () => void;
+  onReset: () => void;
+}) {
+  if (archive) {
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
+        <div className="flex size-12 items-center justify-center rounded-xl border border-line-strong bg-white/[0.02]">
+          <Archive className="size-5 text-fg-subtle" />
+        </div>
+        <p className="text-[14px] font-medium text-fg-strong">No archived issues</p>
+        <p className="max-w-sm text-fg-muted">
+          Archive issues you want out of the way without deleting them. Use the ··· menu on an issue or the command menu.
+        </p>
+      </div>
+    );
+  }
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
       <div className="flex size-12 items-center justify-center rounded-xl border border-line-strong bg-white/[0.02]">

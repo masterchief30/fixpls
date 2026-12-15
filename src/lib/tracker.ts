@@ -1,5 +1,5 @@
 import { addDays, addMonths, differenceInCalendarDays, endOfMonth, format, isSameYear, isValid, nextDay, parseISO } from "date-fns";
-import type { Item, Profile } from "./types";
+import type { Item, ItemRelation, Profile } from "./types";
 
 /** Value used for "no value" options (unassigned, no label, ...) in pickers and filters. */
 export const NONE = "__none__";
@@ -52,6 +52,16 @@ export function isDoneStatus(name: string) {
   return type === "completed" || type === "canceled";
 }
 
+/** Where an issue goes once it's marked as a duplicate: "Duplicate", else a canceled or closed status. */
+export function duplicateStatus(statusNames: string[]) {
+  return (
+    statusNames.find((name) => name.trim().toLowerCase() === "duplicate") ??
+    statusNames.find((name) => statusMeta(name).type === "canceled") ??
+    statusNames.find((name) => name.trim().toLowerCase() === "closed") ??
+    null
+  );
+}
+
 export const PRIORITIES = [
   { value: 0, label: "No priority" },
   { value: 1, label: "Urgent" },
@@ -95,9 +105,136 @@ export function documentTitle(workspaceName: string, issue?: Pick<Item, "item_nu
   return issue ? `${issueKey(workspacePrefix(workspaceName), issue)} ${issue.title}` : `${workspaceName} · plsfix`;
 }
 
-/** Fills columns that are missing until migrations 0015 and 0016 are applied. */
-export function normalizeItem<T extends Partial<Pick<Item, "priority" | "parent_id" | "due_date">>>(row: T) {
-  return { ...row, priority: row.priority ?? 0, parent_id: row.parent_id ?? null, due_date: row.due_date ?? null };
+/** Fills columns that are missing until migrations 0015–0017 are applied. */
+export function normalizeItem<T extends Partial<Pick<Item, "priority" | "parent_id" | "due_date" | "archived_at">>>(row: T) {
+  return {
+    ...row,
+    priority: row.priority ?? 0,
+    parent_id: row.parent_id ?? null,
+    due_date: row.due_date ?? null,
+    archived_at: row.archived_at ?? null,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// @mentions: the part of a member's email before the @ ("@sam"), or the whole email when
+// two members share it. The database function mentioned_user_ids reads them the same way.
+// ---------------------------------------------------------------------------
+
+export const MENTION_TOKEN = "[A-Za-z0-9._+-]+(?:@[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)+)?";
+/** "@" plus a handle, not preceded by characters that would make it part of an email address. */
+export const MENTION_BOUNDARY = "(?<![\\w.@-])";
+
+export interface Mentionable {
+  user_id: string;
+  profile: Pick<Profile, "email" | "full_name"> | null;
+}
+
+function emailName(email: string) {
+  return email.split("@")[0].toLowerCase();
+}
+
+export function mentionHandle(member: Mentionable, members: Mentionable[]) {
+  const email = member.profile?.email?.toLowerCase();
+  if (!email) return null;
+  const name = emailName(email);
+  const shared = members.some(
+    (other) => other.user_id !== member.user_id && !!other.profile?.email && emailName(other.profile.email) === name
+  );
+  return shared ? email : name;
+}
+
+/** The member a mention like "sam" or "sam@acme.co" refers to. */
+export function resolveMention<T extends Mentionable>(token: string, members: T[]): T | null {
+  const value = token.toLowerCase();
+  return (
+    members.find((m) => m.profile?.email?.toLowerCase() === value) ??
+    members.find((m) => !!m.profile?.email && emailName(m.profile.email) === value) ??
+    null
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Relations. Rows read "item_id blocks related_item_id" and "item_id is a duplicate of
+// related_item_id"; "related" goes both ways.
+// ---------------------------------------------------------------------------
+
+export type RelationKind = "blocked_by" | "blocks" | "related" | "duplicate_of" | "duplicated_by";
+
+export const RELATION_KINDS: { kind: RelationKind; label: string; action: string }[] = [
+  { kind: "blocked_by", label: "Blocked by", action: "Mark as blocked by…" },
+  { kind: "blocks", label: "Blocking", action: "Mark as blocking…" },
+  { kind: "related", label: "Related", action: "Add related issue…" },
+  { kind: "duplicate_of", label: "Duplicate of", action: "Mark as duplicate of…" },
+  { kind: "duplicated_by", label: "Duplicated by", action: "Mark another issue as a duplicate of this…" },
+];
+
+export const INVERSE_RELATION: Record<RelationKind, RelationKind> = {
+  blocked_by: "blocks",
+  blocks: "blocked_by",
+  related: "related",
+  duplicate_of: "duplicated_by",
+  duplicated_by: "duplicate_of",
+};
+
+/** How `relation` reads from `itemId`'s side, and the issue at the other end. */
+export function relationFrom(itemId: string, relation: Pick<ItemRelation, "item_id" | "related_item_id" | "type">) {
+  const outgoing = relation.item_id === itemId;
+  if (!outgoing && relation.related_item_id !== itemId) return null;
+  const otherId = outgoing ? relation.related_item_id : relation.item_id;
+  const kind: RelationKind =
+    relation.type === "blocks"
+      ? outgoing
+        ? "blocks"
+        : "blocked_by"
+      : relation.type === "duplicate"
+        ? outgoing
+          ? "duplicate_of"
+          : "duplicated_by"
+        : "related";
+  return { kind, otherId };
+}
+
+/** The row that stores "itemId <kind> otherId". */
+export function relationRow(kind: RelationKind, itemId: string, otherId: string) {
+  switch (kind) {
+    case "blocks":
+      return { item_id: itemId, related_item_id: otherId, type: "blocks" as const };
+    case "blocked_by":
+      return { item_id: otherId, related_item_id: itemId, type: "blocks" as const };
+    case "duplicate_of":
+      return { item_id: itemId, related_item_id: otherId, type: "duplicate" as const };
+    case "duplicated_by":
+      return { item_id: otherId, related_item_id: itemId, type: "duplicate" as const };
+    case "related":
+      return itemId < otherId
+        ? { item_id: itemId, related_item_id: otherId, type: "related" as const }
+        : { item_id: otherId, related_item_id: itemId, type: "related" as const };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Attachments are served by the /api/attachments/<id> route.
+// ---------------------------------------------------------------------------
+
+const ATTACHMENT_URL = /^\/api\/attachments\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+
+export function attachmentUrl(id: string) {
+  return `/api/attachments/${id}`;
+}
+
+/** crypto.randomUUID only exists on https and localhost pages. */
+export function newUuid() {
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+export function attachmentIdFromUrl(url: string) {
+  return url.match(ATTACHMENT_URL)?.[1] ?? null;
 }
 
 /** Linear-style branch name, e.g. "dra-12-fix-reset-email-link". */
@@ -332,7 +469,7 @@ export function avatarColor(seed: string) {
 export type ViewLayout = "list" | "board";
 export type GroupBy = "status" | "priority" | "assignee" | "label" | "none";
 export type OrderBy = "manual" | "priority" | "due" | "updated" | "created";
-export type ViewTab = "all" | "active" | "done";
+export type ViewTab = "all" | "active" | "done" | "archived";
 export type ViewScope = "all" | "mine";
 export type DisplayProp =
   | "id"
@@ -342,6 +479,7 @@ export type DisplayProp =
   | "owner"
   | "due"
   | "subIssues"
+  | "relations"
   | "created"
   | "updated"
   | "assignee";
@@ -398,6 +536,7 @@ export const DEFAULT_VIEW: ViewState = {
     owner: false,
     due: true,
     subIssues: true,
+    relations: true,
     created: true,
     updated: false,
     assignee: true,

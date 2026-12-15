@@ -3,7 +3,7 @@ import type { ClipboardEvent, KeyboardEvent } from "react";
 // Markdown editing for plain textareas. Edits go through execCommand("insertText") so the
 // browser's undo stack keeps working; setRangeText is the fallback.
 
-function replaceRange(textarea: HTMLTextAreaElement, start: number, end: number, text: string) {
+export function replaceRange(textarea: HTMLTextAreaElement, start: number, end: number, text: string) {
   textarea.focus();
   textarea.setSelectionRange(start, end);
   const inserted = typeof document.execCommand === "function" && document.execCommand("insertText", false, text);

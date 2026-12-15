@@ -25,7 +25,16 @@ export function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenC
         ["Move between columns", ["←", "→"]],
         ["Open issue", ["Enter"]],
         ["Back to list", ["Esc"]],
+        ["Inbox", ["G", "N"]],
         ["My issues / All issues", ["G", "M / I"]],
+      ],
+    },
+    {
+      title: "Inbox",
+      items: [
+        ["Next / previous notification", ["J", "K"]],
+        ["Mark read / unread", ["U"]],
+        ["Delete notification", ["⌫"]],
       ],
     },
     {
@@ -37,6 +46,9 @@ export function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenC
         ["Assign to me", ["I"]],
         ["Change label", ["L"]],
         ["Set due date", ["Shift", "D"]],
+        ["Subscribe / unsubscribe", ["Shift", "S"]],
+        ["Blocked by / blocking", ["M", "B / X"]],
+        ["Related / duplicate of", ["M", "R / D"]],
         ["Move up / down (manual order)", ["Alt", "↑ / ↓"]],
         ["Copy issue ID", [mod, "."]],
         ["Copy git branch name", [mod, "Shift", "."]],
@@ -58,6 +70,8 @@ export function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenC
       title: "Editing",
       items: [
         ["Submit issue or comment", [mod, "Enter"]],
+        ["Mention someone", ["@"]],
+        ["Attach a file or screenshot", ["Paste / Drop"]],
         ["Pick option in menus", ["1–9"]],
         ["Move issues", ["Drag"]],
       ],

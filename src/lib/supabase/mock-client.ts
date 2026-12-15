@@ -4,7 +4,7 @@ type Row = Record<string, unknown>;
 type MockError = { message: string; code?: string } | null;
 type MockResult = { data: unknown; error: MockError };
 
-const SEED_VERSION = "plsfix_demo_seeded_v3";
+const SEED_VERSION = "plsfix_demo_seeded_v4";
 
 function uuidv4() {
   if (typeof crypto !== "undefined" && crypto.randomUUID) {
@@ -176,6 +176,7 @@ function seed() {
     updated_at: ago(hours),
     item_number: i + 1,
     sort_order: i + 1,
+    archived_at: null,
   }));
 
   setTable("items", itemRows);
@@ -187,13 +188,133 @@ function seed() {
       user_id: ALEX_ID,
       body: "Confirmed on production. The Site URL is still set to the default.",
       created_at: ago(5),
+      edited_at: null,
     },
     {
       id: sid(501),
       item_id: sid(100),
       user_id: SAM_ID,
-      body: "Thanks! Our users are stuck on this, so **please ping me** once it's fixed.\n\nIt's part of DRA-15.",
+      body: "Thanks @demo! Our users are stuck on this, so **please ping me** once it's fixed.\n\nIt's part of DRA-15.",
       created_at: ago(2),
+      edited_at: null,
+    },
+  ]);
+  setTable("comment_reactions", [
+    { comment_id: sid(500), user_id: DEMO_USER_ID, emoji: "👍", created_at: ago(4) },
+    { comment_id: sid(500), user_id: SAM_ID, emoji: "👍", created_at: ago(3) },
+    { comment_id: sid(501), user_id: ALEX_ID, emoji: "👀", created_at: ago(1) },
+  ]);
+  // Rows read "item_id blocks related_item_id"; related pairs store the smaller id first.
+  setTable("item_relations", [
+    { id: sid(650), workspace_id: wsId, item_id: sid(105), related_item_id: sid(101), type: "blocks", created_by: ALEX_ID, created_at: ago(20) },
+    { id: sid(651), workspace_id: wsId, item_id: sid(100), related_item_id: sid(104), type: "related", created_by: DEMO_USER_ID, created_at: ago(3) },
+  ]);
+  setTable("notifications", [
+    {
+      id: sid(700),
+      workspace_id: wsId,
+      user_id: DEMO_USER_ID,
+      actor_id: SAM_ID,
+      item_id: sid(100),
+      comment_id: sid(501),
+      type: "mentioned",
+      from_value: null,
+      to_value: null,
+      body: "Thanks @demo! Our users are stuck on this, so please ping me once it's fixed.",
+      read_at: null,
+      created_at: ago(2),
+    },
+    {
+      id: sid(701),
+      workspace_id: wsId,
+      user_id: DEMO_USER_ID,
+      actor_id: ALEX_ID,
+      item_id: sid(100),
+      comment_id: sid(500),
+      type: "commented",
+      from_value: null,
+      to_value: null,
+      body: "Confirmed on production. The Site URL is still set to the default.",
+      read_at: ago(4),
+      created_at: ago(5),
+    },
+    {
+      id: sid(702),
+      workspace_id: wsId,
+      user_id: DEMO_USER_ID,
+      actor_id: ALEX_ID,
+      item_id: sid(106),
+      comment_id: null,
+      type: "assigned",
+      from_value: null,
+      to_value: null,
+      body: null,
+      read_at: null,
+      created_at: ago(10),
+    },
+    {
+      id: sid(703),
+      workspace_id: wsId,
+      user_id: DEMO_USER_ID,
+      actor_id: ALEX_ID,
+      item_id: sid(102),
+      comment_id: null,
+      type: "status_changed",
+      from_value: "In progress",
+      to_value: "Fixed",
+      body: null,
+      read_at: ago(40),
+      created_at: ago(50),
+    },
+  ]);
+  setTable("item_subscriptions", [
+    ...[100, 102, 106, 114].map((n) => ({ item_id: sid(n), user_id: DEMO_USER_ID, workspace_id: wsId, created_at: ago(30) })),
+    { item_id: sid(100), user_id: ALEX_ID, workspace_id: wsId, created_at: ago(5) },
+    { item_id: sid(100), user_id: SAM_ID, workspace_id: wsId, created_at: ago(2) },
+  ]);
+  setTable("item_favorites", [
+    { item_id: sid(114), user_id: DEMO_USER_ID, workspace_id: wsId, created_at: ago(48) },
+    { item_id: sid(100), user_id: DEMO_USER_ID, workspace_id: wsId, created_at: ago(24) },
+  ]);
+  setTable("issue_templates", [
+    {
+      id: sid(800),
+      workspace_id: wsId,
+      name: "Bug report",
+      title: "",
+      description: [
+        "**Steps to reproduce**",
+        "1. ",
+        "",
+        "**Expected**",
+        "",
+        "**Actual**",
+        "",
+        "**Environment**",
+        "- Browser: ",
+        "- URL: ",
+      ].join("\n"),
+      status: "New",
+      priority: 0,
+      category_id: bug,
+      component_id: null,
+      created_by: DEMO_USER_ID,
+      created_at: ago(24 * 7),
+      updated_at: ago(24 * 7),
+    },
+    {
+      id: sid(801),
+      workspace_id: wsId,
+      name: "Feature request",
+      title: "",
+      description: ["**Problem**", "", "**Proposal**", "", "**Acceptance criteria**", "- [ ] "].join("\n"),
+      status: null,
+      priority: 0,
+      category_id: feature,
+      component_id: null,
+      created_by: DEMO_USER_ID,
+      created_at: ago(24 * 7),
+      updated_at: ago(24 * 7),
     },
   ]);
   setTable("activity_log", [
@@ -233,6 +354,15 @@ function seed() {
       to_value: inDays(1),
       created_at: ago(3),
     },
+    {
+      id: sid(604),
+      item_id: sid(100),
+      user_id: DEMO_USER_ID,
+      action_type: "relation_change",
+      from_value: null,
+      to_value: "related:DRA-5",
+      created_at: ago(3),
+    },
   ]);
   setTable("workspace_invites", []);
   setTable("company_domains", []);
@@ -255,7 +385,9 @@ function seed() {
 }
 
 const TABLE_DEFAULTS: Record<string, Row> = {
-  items: { priority: 0, sort_order: 0, status: "New", parent_id: null, due_date: null },
+  items: { priority: 0, sort_order: 0, status: "New", parent_id: null, due_date: null, archived_at: null },
+  comments: { edited_at: null },
+  notifications: { read_at: null, comment_id: null, from_value: null, to_value: null, body: null },
 };
 
 class MockQueryBuilder {
@@ -493,6 +625,57 @@ class MockChannel {
   }
 }
 
+// Demo uploads are kept as data URLs next to the other demo tables, so they stay small.
+const DEMO_FILE_LIMIT = 4 * 1024 * 1024;
+
+function readAsDataUrl(file: Blob) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
+
+class MockStorageBucket {
+  constructor(private bucket: string) {}
+
+  private get objects() {
+    return getTable("storage_objects");
+  }
+
+  async upload(path: string, file: Blob, opts?: { contentType?: string }) {
+    if (typeof FileReader === "undefined") {
+      return { data: null, error: { message: "Demo mode can only upload from the browser." } };
+    }
+    if (file.size > DEMO_FILE_LIMIT) return { data: null, error: { message: "Demo mode keeps files up to 4 MB." } };
+    if (this.objects.some((o) => o.bucket === this.bucket && o.path === path)) {
+      return { data: null, error: { message: "The resource already exists" } };
+    }
+    const url = await readAsDataUrl(file);
+    setTable("storage_objects", [
+      ...this.objects,
+      { bucket: this.bucket, path, url, content_type: opts?.contentType ?? file.type },
+    ]);
+    return { data: { path }, error: null };
+  }
+
+  async createSignedUrl(path: string) {
+    const object = this.objects.find((o) => o.bucket === this.bucket && o.path === path);
+    return object
+      ? { data: { signedUrl: object.url as string }, error: null }
+      : { data: null, error: { message: "Object not found" } };
+  }
+
+  async remove(paths: string[]) {
+    setTable(
+      "storage_objects",
+      this.objects.filter((o) => !(o.bucket === this.bucket && paths.includes(o.path as string)))
+    );
+    return { data: [], error: null };
+  }
+}
+
 const DEMO_USER = { id: "demo-user-1", email: "demo@plsfix.io" };
 
 class MockClient {
@@ -563,6 +746,10 @@ class MockClient {
   from(table: string) {
     return new MockQueryBuilder(table);
   }
+
+  storage = {
+    from: (bucket: string) => new MockStorageBucket(bucket),
+  };
 
   channel() {
     return new MockChannel();

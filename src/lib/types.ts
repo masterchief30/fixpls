@@ -14,7 +14,14 @@ export type ItemComponentLink = Database["public"]["Tables"]["item_component_lin
 export type ItemOwnerCompanyLink =
   Database["public"]["Tables"]["item_owner_company_links"]["Row"];
 export type Comment = Database["public"]["Tables"]["comments"]["Row"];
+export type CommentReaction = Database["public"]["Tables"]["comment_reactions"]["Row"];
 export type ActivityLog = Database["public"]["Tables"]["activity_log"]["Row"];
+export type ItemRelation = Database["public"]["Tables"]["item_relations"]["Row"];
+export type ItemSubscription = Database["public"]["Tables"]["item_subscriptions"]["Row"];
+export type Notification = Database["public"]["Tables"]["notifications"]["Row"];
+export type ItemFavorite = Database["public"]["Tables"]["item_favorites"]["Row"];
+export type IssueTemplate = Database["public"]["Tables"]["issue_templates"]["Row"];
+export type Attachment = Database["public"]["Tables"]["attachments"]["Row"];
 
 export type ItemStatus = Item["status"];
 

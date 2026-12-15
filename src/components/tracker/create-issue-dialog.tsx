@@ -2,13 +2,13 @@
 
 import { useRef, useState, type ReactNode } from "react";
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
-import { Box, Building2, CalendarDays, ListTree, Radio, Tag, X } from "lucide-react";
+import { Box, Building2, CalendarDays, LayoutTemplate, ListTree, Paperclip, Radio, Tag, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatDue, isDoneStatus, issueKey, personName, priorityLabel } from "@/lib/tracker";
-import type { Item } from "@/lib/types";
+import type { IssueTemplate, Item } from "@/lib/types";
 import { dueTone } from "./due-date";
 import { Avatar, Kbd, LabelDot, PriorityIcon, StatusIcon, UnassignedIcon } from "./icons";
-import { handleMarkdownKeyDown, handleMarkdownPaste } from "./markdown-editing";
+import { MarkdownField, type MarkdownFieldControls } from "./markdown-field";
 import { PickerProvider, usePicker } from "./picker";
 import { pickerSettings, propertyPatch, propertyValue, type PropertyKind } from "./properties";
 import { toast } from "./toaster";
@@ -20,7 +20,24 @@ export type DraftPreset = Partial<
     IssueDraft,
     "status" | "priority" | "assignee_id" | "category_id" | "component_id" | "owner_company_id" | "parent_id" | "due_date"
   >
->;
+> & { templateId?: string };
+
+/** Fills the draft with whatever the template sets; fields it leaves empty keep their value. */
+export function applyTemplate<T extends Pick<IssueDraft, "title" | "description" | "status" | "priority" | "category_id" | "component_id">>(
+  draft: T,
+  template: IssueTemplate,
+  data: TrackerData
+): T {
+  return {
+    ...draft,
+    title: template.title || draft.title,
+    description: template.description ?? draft.description,
+    status: template.status && data.statusNames.includes(template.status) ? template.status : draft.status,
+    priority: template.priority || draft.priority,
+    category_id: template.category_id ?? draft.category_id,
+    component_id: template.component_id ?? draft.component_id,
+  };
+}
 
 interface CreateIssueDialogProps {
   open: boolean;
@@ -36,6 +53,12 @@ function defaultOwner(data: TrackerData) {
 }
 
 function initialDraft(data: TrackerData, preset: DraftPreset): IssueDraft {
+  const template = preset.templateId ? data.templates.find((t) => t.id === preset.templateId) : undefined;
+  const draft = blankDraft(data, preset);
+  return template ? applyTemplate(draft, template, data) : draft;
+}
+
+function blankDraft(data: TrackerData, preset: DraftPreset): IssueDraft {
   const me = data.members.find((m) => m.user_id === data.currentUser.id);
   return {
     title: "",
@@ -90,9 +113,13 @@ function CreateIssueForm({
   const { openPicker } = usePicker();
   const mod = useModKey();
   const [draft, setDraft] = useState<IssueDraft>(() => initialDraft(data, preset));
+  const [templateId, setTemplateId] = useState<string | null>(preset.templateId ?? null);
   const [createMore, setCreateMore] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(0);
   const titleRef = useRef<HTMLInputElement>(null);
+  const descriptionControls = useRef<MarkdownFieldControls>(null);
+  const template = templateId ? data.templates.find((t) => t.id === templateId) : undefined;
 
   const pick = (kind: PropertyKind, anchor: HTMLElement) => {
     openPicker({
@@ -103,8 +130,28 @@ function CreateIssueForm({
     });
   };
 
+  const pickTemplate = (anchor: HTMLElement) => {
+    openPicker({
+      anchor,
+      placeholder: "Use template…",
+      selected: templateId ? [templateId] : [],
+      options: data.templates.map((t) => ({
+        value: t.id,
+        label: t.name,
+        detail: t.title || undefined,
+        icon: <LayoutTemplate className="size-3.5 text-fg-muted" />,
+      })),
+      onSelect: (id) => {
+        const next = data.templates.find((t) => t.id === id);
+        if (!next) return;
+        setTemplateId(id);
+        setDraft((d) => applyTemplate(d, next, data));
+      },
+    });
+  };
+
   const submit = async () => {
-    if (!draft.title.trim() || saving) return;
+    if (!draft.title.trim() || saving || uploading > 0) return;
     setSaving(true);
     const created = await createIssue(draft);
     setSaving(false);
@@ -115,7 +162,7 @@ function CreateIssueForm({
       action: { label: "View", onClick: () => onView(created) },
     });
     if (createMore) {
-      setDraft((d) => ({ ...d, title: "", description: null }));
+      setDraft((d) => ({ ...d, title: template?.title ?? "", description: template?.description ?? null }));
       titleRef.current?.focus();
     } else {
       onClose();
@@ -158,6 +205,12 @@ function CreateIssueForm({
           {parent ? "New sub-issue" : "New issue"}
         </DialogPrimitive.Title>
         <div className="flex-1" />
+        {data.templates.length > 0 && (
+          <Chip onClick={pickTemplate}>
+            <LayoutTemplate className="size-3.5" />
+            {template?.name ?? "Template"}
+          </Chip>
+        )}
         <DialogPrimitive.Close
           aria-label="Close"
           className="flex size-7 items-center justify-center rounded-md text-fg-subtle hover:bg-white/[0.05] hover:text-fg"
@@ -176,15 +229,17 @@ function CreateIssueForm({
           aria-label="Issue title"
           className="w-full bg-transparent text-[18px] font-semibold text-fg-strong outline-none placeholder:text-fg-subtle"
         />
-        <textarea
+        <MarkdownField
+          controlsRef={descriptionControls}
+          itemId={null}
           value={draft.description ?? ""}
-          onChange={(event) => setDraft((d) => ({ ...d, description: event.target.value }))}
-          onKeyDown={handleMarkdownKeyDown}
-          onPaste={handleMarkdownPaste}
-          placeholder="Add description… (Markdown supported)"
+          onValueChange={(description) => setDraft((d) => ({ ...d, description }))}
+          onUploadingChange={setUploading}
+          placeholder="Add description… (Markdown, @mentions, paste or drop files)"
           aria-label="Description"
           rows={4}
-          className="mt-2 max-h-[40vh] min-h-[88px] w-full resize-none bg-transparent text-[14px] leading-relaxed text-fg outline-none placeholder:text-fg-subtle"
+          wrapperClassName="mt-2"
+          className="max-h-[40vh] min-h-[88px] w-full resize-none bg-transparent text-[14px] leading-relaxed text-fg outline-none placeholder:text-fg-subtle"
         />
       </div>
 
@@ -255,14 +310,24 @@ function CreateIssueForm({
           </button>
           Create more
         </label>
+        <button
+          type="button"
+          aria-label="Attach files"
+          title="Attach files"
+          onClick={() => descriptionControls.current?.pickFiles()}
+          className="flex size-7 items-center justify-center rounded-md text-fg-muted hover:bg-white/[0.05] hover:text-fg"
+        >
+          <Paperclip className="size-3.5" />
+        </button>
         <div className="flex-1" />
+        {uploading > 0 && <span className="text-[11.5px] text-fg-muted">Uploading {uploading}…</span>}
         <span className="hidden items-center gap-1 text-[11.5px] text-fg-subtle sm:flex" suppressHydrationWarning>
           <Kbd>{mod}</Kbd>
           <Kbd>Enter</Kbd>
         </span>
         <button
           type="submit"
-          disabled={!draft.title.trim() || saving}
+          disabled={!draft.title.trim() || saving || uploading > 0}
           className="h-8 rounded-md bg-brand px-3 text-[13px] font-medium text-white hover:bg-brand-hover disabled:opacity-50"
         >
           {saving ? "Creating…" : "Create issue"}
@@ -272,7 +337,7 @@ function CreateIssueForm({
   );
 }
 
-function Chip({ onClick, children }: { onClick: (anchor: HTMLElement) => void; children: ReactNode }) {
+export function Chip({ onClick, children }: { onClick: (anchor: HTMLElement) => void; children: ReactNode }) {
   return (
     <button
       type="button"

@@ -4,8 +4,10 @@ import { useMemo, type ReactNode } from "react";
 import { Check } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Item } from "@/lib/types";
+import { MENTION_BOUNDARY, MENTION_TOKEN, attachmentIdFromUrl, personName, resolveMention } from "@/lib/tracker";
+import { AttachmentImage, AttachmentLink } from "./attachments";
 import { StatusIcon } from "./icons";
-import { useTracker } from "./tracker-provider";
+import { useTracker, type Member } from "./tracker-provider";
 
 // A small, safe Markdown renderer: it builds React elements and never injects HTML.
 
@@ -186,6 +188,7 @@ const INLINE_PARTS = [
   "\\[(?<linkText>[^\\]]+)\\]\\((?<linkHref>[^)\\s]+)(?:\\s+\"[^\"]*\")?\\)",
   "<(?<angle>(?:https?://|mailto:)[^>\\s]+)>",
   "(?<url>https?://[^\\s<]*[^\\s<.,:;\"')\\]!?*_~])",
+  `${MENTION_BOUNDARY}@(?<mention>${MENTION_TOKEN})`,
   "\\*\\*(?<bold>[^\\s*](?:[\\s\\S]*?[^\\s])?)\\*\\*",
   "(?<![\\w])__(?<bold2>[^\\s_](?:[\\s\\S]*?[^\\s])?)__(?![\\w])",
   "~~(?<strike>[^\\s~](?:[\\s\\S]*?[^\\s~])?)~~",
@@ -219,6 +222,7 @@ function safeUrl(href: string, { images = false } = {}) {
 interface RenderContext {
   prefix: string;
   issuesByKey: Map<string, Item>;
+  members: Member[];
   onOpenIssue?: (issue: Item) => void;
   onToggleTask?: (line: number) => void;
   key: () => string;
@@ -250,8 +254,11 @@ function renderInline(text: string, ctx: RenderContext): ReactNode[] {
       );
     } else if (g.imageSrc !== undefined) {
       const src = safeUrl(g.imageSrc, { images: true });
+      const attachment = src ? attachmentIdFromUrl(src) : null;
       nodes.push(
-        src ? (
+        attachment ? (
+          <AttachmentImage key={key} id={attachment} url={src!} alt={g.imageAlt ?? ""} />
+        ) : src ? (
           // eslint-disable-next-line @next/next/no-img-element -- user content from arbitrary hosts
           <img key={key} src={src} alt={g.imageAlt} loading="lazy" className="my-1 inline-block max-h-[480px] max-w-full rounded-md border border-line" />
         ) : (
@@ -261,8 +268,13 @@ function renderInline(text: string, ctx: RenderContext): ReactNode[] {
     } else if (g.linkHref !== undefined) {
       const href = safeUrl(g.linkHref);
       const label = renderInline(g.linkText!, ctx);
+      const attachment = href ? attachmentIdFromUrl(href) : null;
       nodes.push(
-        href ? (
+        attachment ? (
+          <AttachmentLink key={key} id={attachment} url={href!}>
+            {label}
+          </AttachmentLink>
+        ) : href ? (
           <a key={key} href={href} target="_blank" rel="noreferrer noopener" className="text-[#8b93e6] hover:underline">
             {label}
           </a>
@@ -291,6 +303,24 @@ function renderInline(text: string, ctx: RenderContext): ReactNode[] {
       );
     } else if (g.em !== undefined || g.em2 !== undefined) {
       nodes.push(<em key={key}>{renderInline((g.em ?? g.em2)!, ctx)}</em>);
+    } else if (g.mention !== undefined) {
+      // A sentence-ending "." after the handle isn't part of it.
+      const handle = g.mention.replace(/\.+$/, "");
+      const member = resolveMention(handle, ctx.members);
+      if (member) {
+        nodes.push(
+          <span
+            key={key}
+            title={member.profile?.email ?? undefined}
+            className="rounded-[4px] bg-brand/15 px-[3px] text-[0.95em] font-medium text-[#a4abf0]"
+          >
+            @{personName(member.profile)}
+          </span>
+        );
+        if (handle.length < g.mention.length) nodes.push(g.mention.slice(handle.length));
+      } else {
+        nodes.push(match[0]);
+      }
     } else if (g.issue !== undefined) {
       nodes.push(<IssueMention key={key} issueKey={g.issue} ctx={ctx} />);
     }
@@ -450,6 +480,7 @@ export function Markdown({
   const ctx: RenderContext = {
     prefix: data.prefix,
     issuesByKey,
+    members: data.members,
     onOpenIssue,
     onToggleTask,
     key: () => `md-${counter++}`,

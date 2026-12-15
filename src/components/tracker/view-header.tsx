@@ -177,7 +177,8 @@ export function ViewHeader({
           </div>
         )}
         <nav className="flex min-w-0 items-center gap-1 sm:ml-2" aria-label="Views">
-          {TABS.map((tab) => (
+          {/* The archive is opened from the sidebar, so its tab only shows while it's open. */}
+          {(view.tab === "archived" ? [...TABS, { value: "archived" as const, label: "Archived" }] : TABS).map((tab) => (
             <button
               key={tab.value}
               type="button"
@@ -401,6 +402,7 @@ const DISPLAY_PROPS: { value: DisplayProp; label: string }[] = [
   { value: "owner", label: "Owner" },
   { value: "due", label: "Due date" },
   { value: "subIssues", label: "Sub-issues" },
+  { value: "relations", label: "Relations" },
   { value: "created", label: "Created" },
   { value: "updated", label: "Updated" },
   { value: "assignee", label: "Assignee" },

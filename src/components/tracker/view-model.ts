@@ -49,6 +49,7 @@ export function filterIssues(items: Item[], view: ViewState, data: TrackerData, 
   const inList = (list: string[], value: string | null | undefined) => list.length === 0 || list.includes(value ?? NONE);
 
   return items.filter((item) => {
+    if ((view.tab === "archived") !== !!item.archived_at) return false;
     if (view.tab === "active" && isDoneStatus(item.status)) return false;
     if (view.tab === "done" && !isDoneStatus(item.status)) return false;
     if (view.scope === "mine" && item.assignee_id !== data.currentUser.id) return false;

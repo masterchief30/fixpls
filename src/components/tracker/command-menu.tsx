@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 import type { Item } from "@/lib/types";
 import { issueKey } from "@/lib/tracker";
 import { Kbd, StatusIcon } from "./icons";
-import { pickerRows } from "./picker";
+import { pickerRows, type PickerOption } from "./picker";
 import {
   PROPERTY_PLACEHOLDER,
   bulkMessage,
@@ -28,6 +28,8 @@ export interface Command {
   keywords?: string;
   /** Opens a nested page that edits this property on the context issue. */
   page?: PropertyKind;
+  /** Opens a nested page listing these options; choosing one calls `onSelect`. */
+  choices?: { placeholder: string; options: PickerOption[]; onSelect: (value: string) => void };
   run?: () => void;
 }
 
@@ -83,12 +85,27 @@ function CommandMenuBody({ onOpenChange, commands, contextIssues, initialPage, o
   const applyUpdates = useApplyUpdates();
   const [query, setQuery] = useState("");
   const [page, setPage] = useState<PropertyKind | null>(contextIssues.length ? initialPage : null);
+  const [choices, setChoices] = useState<Command["choices"] | null>(null);
   const [active, setActive] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const close = useCallback(() => onOpenChange(false), [onOpenChange]);
 
   const rows: Row[] = useMemo(() => {
+    if (choices) {
+      return pickerRows(choices.options, query).map((o) => ({
+        id: o.value,
+        group: "",
+        label: o.label,
+        icon: o.icon,
+        detail: o.detail,
+        action: () => {
+          close();
+          choices.onSelect(o.value);
+        },
+      }));
+    }
+
     if (page && contextIssues.length) {
       const current = commonValue(page, contextIssues);
       const settings = pickerSettings(page, data, contextIssues);
@@ -118,8 +135,9 @@ function CommandMenuBody({ onOpenChange, commands, contextIssues, initialPage, o
         icon: c.icon,
         shortcut: c.shortcut,
         action: () => {
-          if (c.page) {
-            setPage(c.page);
+          if (c.page || c.choices) {
+            if (c.page) setPage(c.page);
+            else setChoices(c.choices);
             setQuery("");
             setActive(0);
             inputRef.current?.focus();
@@ -146,7 +164,7 @@ function CommandMenuBody({ onOpenChange, commands, contextIssues, initialPage, o
         },
       }));
     return [...commandRows, ...issueRows];
-  }, [page, contextIssues, data, query, commands, applyUpdates, close, onOpenIssue]);
+  }, [choices, page, contextIssues, data, query, commands, applyUpdates, close, onOpenIssue]);
 
   const activeIndex = Math.min(active, Math.max(rows.length - 1, 0));
 
@@ -165,9 +183,10 @@ function CommandMenuBody({ onOpenChange, commands, contextIssues, initialPage, o
     } else if (event.key === "Enter") {
       event.preventDefault();
       rows[activeIndex]?.action();
-    } else if (event.key === "Backspace" && !query && page) {
+    } else if (event.key === "Backspace" && !query && (page || choices)) {
       event.preventDefault();
       setPage(null);
+      setChoices(null);
       setActive(0);
     }
   };
@@ -201,7 +220,7 @@ function CommandMenuBody({ onOpenChange, commands, contextIssues, initialPage, o
           setActive(0);
         }}
         onKeyDown={onKeyDown}
-        placeholder={page ? PROPERTY_PLACEHOLDER[page] : "Type a command or search issues…"}
+        placeholder={choices ? choices.placeholder : page ? PROPERTY_PLACEHOLDER[page] : "Type a command or search issues…"}
         aria-label="Command"
         className="h-12 w-full bg-transparent px-4 text-[15px] text-fg-strong outline-none placeholder:text-fg-subtle"
       />
