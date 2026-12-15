@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { claimPendingInvites } from "@/lib/invites";
 import { AppShell } from "@/components/app-shell";
 import { WorkspacesList } from "@/components/workspaces-list";
 
@@ -10,6 +11,9 @@ export default async function WorkspacesPage() {
   if (!user) {
     redirect("/login");
   }
+
+  // Covers sign-ins that don't go through an email link, e.g. password logins.
+  await claimPendingInvites(supabase, user);
 
   const { data: workspaces, error } = await supabase
     .from("workspace_members")

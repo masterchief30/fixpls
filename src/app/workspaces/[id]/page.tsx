@@ -2,6 +2,7 @@ import { cache } from "react";
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { claimPendingInvites } from "@/lib/invites";
 import { documentTitle, normalizeItem } from "@/lib/tracker";
 import { TrackerApp } from "@/components/tracker/tracker-app";
 import type { WorkspaceSummary } from "@/components/tracker/tracker-provider";
@@ -58,12 +59,13 @@ export default async function WorkspacePage({ params }: PageProps) {
     redirect("/login");
   }
 
-  const { data: membership } = await supabase
-    .from("workspace_members")
-    .select("role")
-    .eq("workspace_id", id)
-    .eq("user_id", user.id)
-    .single();
+  const loadMembership = () =>
+    supabase.from("workspace_members").select("role").eq("workspace_id", id).eq("user_id", user.id).maybeSingle();
+
+  let { data: membership } = await loadMembership();
+  if (!membership && (await claimPendingInvites(supabase, user)).includes(id)) {
+    ({ data: membership } = await loadMembership());
+  }
 
   if (!membership) {
     notFound();

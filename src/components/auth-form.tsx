@@ -13,15 +13,16 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 interface AuthFormProps {
   mode: "login" | "signup";
   variant?: "default" | "compact";
+  initialError?: string | null;
 }
 
-export function AuthForm({ mode, variant = "default" }: AuthFormProps) {
+export function AuthForm({ mode, variant = "default", initialError = null }: AuthFormProps) {
   const router = useRouter();
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(initialError);
   const [notice, setNotice] = useState<string | null>(null);
   const isCompact = variant === "compact";
 

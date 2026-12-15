@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import {
   Dialog,
@@ -20,7 +20,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { getAuthCallbackUrl } from "@/lib/auth-redirect";
 import { Company, CompanyDomain } from "@/lib/types";
 
 interface InviteMembersDialogProps {
@@ -55,15 +54,11 @@ export function InviteMembersDialog({
     return raw.split("@")[1] ?? "";
   }, [email]);
 
-  useEffect(() => {
-    if (!emailDomain || companyId !== "none") return;
-    const matched = companyDomains.find(
-      (d) => d.domain.toLowerCase() === emailDomain
-    );
-    if (matched?.company_id) {
-      setCompanyId(matched.company_id);
-    }
-  }, [emailDomain, companyDomains, companyId]);
+  // "Auto" picks the company already linked to the email's domain.
+  const domainCompanyId = emailDomain
+    ? companyDomains.find((d) => d.domain.toLowerCase() === emailDomain)?.company_id
+    : undefined;
+  const effectiveCompanyId = companyId !== "none" ? companyId : domainCompanyId ?? "none";
 
   const handleInvite = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -87,7 +82,7 @@ export function InviteMembersDialog({
       email: inviteEmail,
       invited_name: name.trim() || null,
       role,
-      company_id: companyId === "none" ? null : companyId,
+      company_id: effectiveCompanyId === "none" ? null : effectiveCompanyId,
       invited_by: user.id,
       expires_at: new Date(Date.now() + 1000 * 60 * 60 * 24 * 14).toISOString(),
       accepted_at: null,
@@ -108,25 +103,29 @@ export function InviteMembersDialog({
       return;
     }
 
-    if (existingInvite?.id) {
+    let inviteId = existingInvite?.id as string | undefined;
+    if (inviteId) {
       const { error: updateInviteError } = await supabase
         .from("workspace_invites")
         .update(invitePayload)
-        .eq("id", existingInvite.id);
+        .eq("id", inviteId);
       if (updateInviteError) {
         setError(updateInviteError.message);
         setLoading(false);
         return;
       }
     } else {
-      const { error: insertInviteError } = await supabase
+      const { data: inserted, error: insertInviteError } = await supabase
         .from("workspace_invites")
-        .insert(invitePayload);
-      if (insertInviteError) {
-        setError(insertInviteError.message);
+        .insert(invitePayload)
+        .select("id")
+        .single();
+      if (insertInviteError || !inserted) {
+        setError(insertInviteError?.message ?? "Couldn't save the invite.");
         setLoading(false);
         return;
       }
+      inviteId = inserted.id as string;
     }
 
     if (companyId !== "none" && emailDomain) {
@@ -142,20 +141,15 @@ export function InviteMembersDialog({
       );
     }
 
-    const { error: emailError } = await supabase.auth.signInWithOtp({
-      email: inviteEmail,
-      options: {
-        shouldCreateUser: true,
-        emailRedirectTo: getAuthCallbackUrl(),
-        data: {
-          full_name: name.trim() || undefined,
-        },
-      },
-    });
+    const emailError = await fetch(`/api/invites/${inviteId}/send`, { method: "POST" })
+      .then(async (response) =>
+        response.ok ? null : ((await response.json().catch(() => null))?.error ?? `HTTP ${response.status}`)
+      )
+      .catch((err: unknown) => (err instanceof Error ? err.message : "Network error"));
 
     if (emailError) {
       setError(
-        `Invite saved, but email could not be sent: ${emailError.message}. Check Supabase Auth email settings.`
+        `Invite saved, but email could not be sent: ${emailError}. Check Supabase Auth email settings.`
       );
       setLoading(false);
       onInvited();
@@ -220,12 +214,12 @@ export function InviteMembersDialog({
                   </SelectContent>
                 </Select>
                 <p className="text-xs text-muted-foreground">
-                  Coworker can work on items but cannot delete the workspace.
+                  Coworkers can work on issues. Only admins manage labels, statuses, members and settings.
                 </p>
               </div>
               <div className="space-y-2">
                 <Label>Company</Label>
-                <Select value={companyId} onValueChange={(v) => setCompanyId(v ?? "none")}>
+                <Select value={effectiveCompanyId} onValueChange={(v) => setCompanyId(v ?? "none")}>
                   <SelectTrigger className="w-full">
                     <SelectValue placeholder="Auto/none" />
                   </SelectTrigger>
