@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import {
   Archive,
   Boxes,
-  Bot,
   Building2,
   Check,
   ChevronDown,
@@ -23,6 +22,7 @@ import {
   Rows3,
   Save,
   Search,
+  Settings,
   SquarePen,
   Tag,
   Trash2,
@@ -55,11 +55,10 @@ export type SettingsDialog =
   | "invite"
   | "members"
   | "templates"
-  | "github"
-  | "api";
+  | "github";
 
 /** Sidebar entry for the page that's showing; null while a saved view is open. */
-export type SidebarPage = ViewScope | "inbox" | "archive" | "projects" | "initiatives" | "documents";
+export type SidebarPage = ViewScope | "inbox" | "archive" | "projects" | "initiatives" | "documents" | "settings";
 
 interface SidebarProps {
   active: SidebarPage | null;
@@ -82,6 +81,8 @@ interface SidebarProps {
   onSearch: () => void;
   onShortcuts: () => void;
   onSettings: (dialog: SettingsDialog) => void;
+  /** Opens your own settings. */
+  onUserSettings: () => void;
   mobileOpen: boolean;
   onCloseMobile: () => void;
 }
@@ -242,6 +243,7 @@ export function TrackerSidebar({
   onSearch,
   onShortcuts,
   onSettings,
+  onUserSettings,
   mobileOpen,
   onCloseMobile,
 }: SidebarProps) {
@@ -376,7 +378,6 @@ export function TrackerSidebar({
               onClick={go(() => onSettings("templates"))}
             />
             <NavItem icon={<Users className="size-3.5" />} label="Members" onClick={go(() => onSettings("members"))} />
-            <NavItem icon={<Bot className="size-3.5" />} label="API & agents" onClick={go(() => onSettings("api"))} />
           </nav>
 
           <div className="group/views mt-5 mb-1 flex items-center pr-1 pl-2">
@@ -416,7 +417,7 @@ export function TrackerSidebar({
 
           {data.isAdmin && (
             <>
-              <p className="mt-5 mb-1 px-2 text-[12px] font-medium text-fg-subtle">Settings</p>
+              <p className="mt-5 mb-1 px-2 text-[12px] font-medium text-fg-subtle">Workspace settings</p>
               <nav className="space-y-px">
                 <NavItem icon={<Tag className="size-3.5" />} label="Labels" onClick={go(() => onSettings("labels"))} />
                 <NavItem icon={<Workflow className="size-3.5" />} label="Statuses" onClick={go(() => onSettings("statuses"))} />
@@ -438,10 +439,21 @@ export function TrackerSidebar({
           <span className="flex-1">Keyboard shortcuts</span>
           <Kbd>?</Kbd>
         </button>
-        <div className="mt-1 flex h-8 items-center gap-2 px-2">
+        <button
+          type="button"
+          onClick={go(onUserSettings)}
+          title="Your settings"
+          aria-label={`${myName}, your settings`}
+          aria-current={active === "settings" ? "page" : undefined}
+          className={cn(
+            "group/me mt-1 flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[12.5px]",
+            active === "settings" ? "bg-white/[0.07] text-fg-strong" : "text-fg-muted hover:bg-white/[0.04] hover:text-fg"
+          )}
+        >
           <Avatar name={myName} seed={data.currentUser.id} size={18} />
-          <span className="min-w-0 flex-1 truncate text-[12.5px] text-fg-muted">{myName}</span>
-        </div>
+          <span className="min-w-0 flex-1 truncate">{myName}</span>
+          <Settings className="size-3.5 shrink-0 text-fg-subtle group-hover/me:text-fg-muted" />
+        </button>
       </aside>
     </>
   );

@@ -93,9 +93,9 @@ import { ProjectPage, ProjectsPage } from "./projects";
 import { useApplyUpdates, usePropertyPicker, type PropertyKind } from "./properties";
 import { RelationIcon, relationIssueOptions, useAddRelation, useRelationPicker } from "./relations";
 import { SaveViewDialog } from "./save-view-dialog";
+import { SettingsPage, settingsTabFrom, type SettingsTab } from "./settings";
 import { ShortcutsDialog } from "./shortcuts-dialog";
 import { TrackerSidebar, type SettingsDialog, type SidebarPage } from "./sidebar";
-import { ApiTokensDialog } from "./api-tokens-dialog";
 import { GithubSettingsDialog } from "./github-settings-dialog";
 import { MembersDialog } from "./members-dialog";
 import { TemplatesDialog } from "./templates-dialog";
@@ -261,6 +261,9 @@ function TrackerShell() {
   /** A page open inside the inbox, from a mention: ?inbox&document=ID. */
   const inboxPage = useMemo(() => (inboxOpen ? planningPageFrom(searchParams) : null), [inboxOpen, searchParams]);
   const shownPage = planningPage ?? inboxPage;
+  // ---- Your settings (URL driven: ?settings, ?settings=api) ----------------
+  const settingsTab = inboxOpen || planningPage || issueParam ? null : settingsTabFrom(searchParams);
+
   /** Place in the issue list; planning pages show their own issues, so there's no next or previous. */
   const openIndex = openIssue && !planningPage ? visible.findIndex((i) => i.id === openIssue.id) : -1;
   /** The page an open issue goes back to; empty for the issue list. */
@@ -319,6 +322,11 @@ function TrackerShell() {
 
   const goPlanning = useCallback(
     (page: PlanningPage) => window.history.pushState(null, "", `${pathname}?${planningQuery(page)}`),
+    [pathname]
+  );
+
+  const goSettings = useCallback(
+    (tab?: SettingsTab) => window.history.pushState(null, "", `${pathname}?settings${tab ? `=${tab}` : ""}`),
     [pathname]
   );
 
@@ -381,13 +389,13 @@ function TrackerShell() {
     (shownPage && !("id" in shownPage) ? { projects: "Projects", initiatives: "Initiatives", documents: "Documents" }[shownPage.kind] : null);
 
   useEffect(() => {
-    document.title =
-      !openIssue && planningName ? `${planningName} · ${data.workspace.name}` : documentTitle(data.workspace.name, openIssue);
-  }, [openIssue, planningName, data.workspace.name]);
+    const page = settingsTab ? "Settings" : planningName;
+    document.title = !openIssue && page ? `${page} · ${data.workspace.name}` : documentTitle(data.workspace.name, openIssue);
+  }, [openIssue, planningName, settingsTab, data.workspace.name]);
 
   const focused = focusedId ? data.items.find((i) => i.id === focusedId) ?? null : null;
-  /** The issue list is on screen (no issue page, not the inbox or a planning page). */
-  const inList = !issueParam && !inboxOpen && !planningPage;
+  /** The issue list is on screen (no issue page, not the inbox, a planning page or settings). */
+  const inList = !issueParam && !inboxOpen && !planningPage && !settingsTab;
   const target = openIssue ?? (inList ? focused : null);
   /** What property shortcuts and commands act on: the selection, else the open or focused issue. */
   const targets = useMemo(
@@ -1006,14 +1014,14 @@ function TrackerShell() {
           return;
         case "j":
         case "arrowdown":
-          if (planningPage) return;
+          if (planningPage || settingsTab) return;
           event.preventDefault();
           if (openIssue || inboxOpen) stepIssue(1);
           else moveVertical(1);
           return;
         case "k":
         case "arrowup":
-          if (planningPage) return;
+          if (planningPage || settingsTab) return;
           event.preventDefault();
           if (openIssue || inboxOpen) stepIssue(-1);
           else moveVertical(-1);
@@ -1059,6 +1067,9 @@ function TrackerShell() {
           } else if (planningPage) {
             event.preventDefault();
             goUp();
+          } else if (settingsTab) {
+            event.preventDefault();
+            goList();
           } else if (selectionActive) {
             clearSelection();
           } else if (query) {
@@ -1098,6 +1109,8 @@ function TrackerShell() {
     inList,
     inboxOpen,
     planningPage,
+    settingsTab,
+    goList,
     goUp,
     nav,
     inboxEntry,
@@ -1389,8 +1402,7 @@ function TrackerShell() {
     }
     list.push(
       { id: "members", group: "Workspace", label: data.isAdmin ? "Manage members" : "Members", keywords: "team people", icon: <Users className="size-3.5" />, run: () => setSettings("members") },
-      { id: "templates", group: "Workspace", label: "Manage issue templates", icon: <LayoutTemplate className="size-3.5" />, run: () => setSettings("templates") },
-      { id: "api", group: "Workspace", label: "API tokens & agents", keywords: "mcp cli command line token key connect", icon: <Bot className="size-3.5" />, run: () => setSettings("api") }
+      { id: "templates", group: "Workspace", label: "Manage issue templates", icon: <LayoutTemplate className="size-3.5" />, run: () => setSettings("templates") }
     );
     if (data.isAdmin) {
       list.push(
@@ -1405,6 +1417,8 @@ function TrackerShell() {
     list.push(
       { id: "all-workspaces", group: "Workspace", label: "All workspaces", icon: <LayoutGrid className="size-3.5" />, run: () => router.push("/workspaces?all") },
       { id: "shortcuts", group: "Help", label: "Keyboard shortcuts", shortcut: ["?"], icon: <Keyboard className="size-3.5" />, run: () => setShortcutsOpen(true) },
+      { id: "settings-notifications", group: "Account", label: "Notification settings", keywords: "preferences inbox mute personal", icon: <Bell className="size-3.5" />, run: () => goSettings("notifications") },
+      { id: "settings-api", group: "Account", label: "API tokens & agents", keywords: "settings mcp cli command line token key connect", icon: <Bot className="size-3.5" />, run: () => goSettings("api") },
       { id: "logout", group: "Account", label: "Log out", icon: <LogOut className="size-3.5" />, run: () => void logout() }
     );
     return list;
@@ -1436,6 +1450,7 @@ function TrackerShell() {
     requestDelete,
     goScope,
     goInbox,
+    goSettings,
     goArchive,
     openSavedView,
     toggleLayout,
@@ -1470,7 +1485,7 @@ function TrackerShell() {
     ? ({ project: "projects", initiative: "initiatives", document: "documents" } as const)[planningPage.kind as "project"] ??
       (planningPage.kind as "projects" | "initiatives" | "documents")
     : null;
-  const sidebarPage: SidebarPage | null = inboxOpen ? "inbox" : sidebarPlanning ? sidebarPlanning : loadedView ? null : archive ? "archive" : view.scope;
+  const sidebarPage: SidebarPage | null = inboxOpen ? "inbox" : settingsTab ? "settings" : sidebarPlanning ? sidebarPlanning : loadedView ? null : archive ? "archive" : view.scope;
 
   const issueView = (issue: Item, inInbox: boolean) => (
     <IssueView
@@ -1574,6 +1589,7 @@ function TrackerShell() {
         onSearch={() => setPaletteState({ open: true, page: null })}
         onShortcuts={() => setShortcutsOpen(true)}
         onSettings={setSettings}
+        onUserSettings={() => goSettings()}
         mobileOpen={sidebarOpen}
         onCloseMobile={() => setSidebarOpen(false)}
       />
@@ -1622,6 +1638,8 @@ function TrackerShell() {
         {!inboxOpen && issueParam && (openIssue ? issueView(openIssue, false) : notFound)}
 
         {planningPage && !issueParam && planningView()}
+
+        {settingsTab && <SettingsPage tab={settingsTab} onTab={goSettings} onOpenSidebar={() => setSidebarOpen(true)} />}
 
         <div className={!inList ? "hidden" : "relative flex min-h-0 flex-1 flex-col"}>
           <ViewHeader
@@ -1757,7 +1775,6 @@ function TrackerShell() {
         onOpenChange={(open) => !open && setSettings(null)}
       />
       <GithubSettingsDialog open={settings === "github"} onOpenChange={(open) => !open && setSettings(null)} />
-      <ApiTokensDialog open={settings === "api"} onOpenChange={(open) => !open && setSettings(null)} />
       <TemplatesDialog
         open={settings === "templates"}
         onOpenChange={(open) => !open && setSettings(null)}

@@ -1,35 +1,19 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { formatDistanceToNowStrict } from "date-fns";
-import { Bot, Copy, X } from "lucide-react";
+import { Copy } from "lucide-react";
 import { siteOrigin } from "@/lib/auth-redirect";
 import { createClient, usingDemoData } from "@/lib/supabase/client";
 import type { ApiToken } from "@/lib/types";
 import { Field, Notice, SmallButton, Step } from "./github-settings-dialog";
+import { SettingsHeading } from "./settings-heading";
 import { toast } from "./toaster";
 
 type TokenRow = Pick<ApiToken, "id" | "name" | "token_prefix" | "created_at" | "last_used_at">;
 const TOKEN_COLUMNS = "id, name, token_prefix, created_at, last_used_at";
 
 type Loaded = { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready"; tokens: TokenRow[] };
-
-export function ApiTokensDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
-  return (
-    <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
-      <DialogPrimitive.Portal>
-        <DialogPrimitive.Backdrop className="fixed inset-0 z-50 bg-black/40 data-open:animate-in data-open:fade-in-0" />
-        <DialogPrimitive.Popup
-          data-tracker-overlay
-          className="fixed top-[8vh] left-1/2 z-50 flex max-h-[84vh] w-[calc(100%-1.5rem)] max-w-[640px] -translate-x-1/2 flex-col rounded-xl border border-line-strong bg-overlay text-fg shadow-[0_24px_80px_rgba(0,0,0,0.6)] outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-[0.98]"
-        >
-          {open && <ApiTokens />}
-        </DialogPrimitive.Popup>
-      </DialogPrimitive.Portal>
-    </DialogPrimitive.Root>
-  );
-}
 
 function copy(text: string, what: string) {
   void navigator.clipboard.writeText(text).then(
@@ -38,13 +22,13 @@ function copy(text: string, what: string) {
   );
 }
 
-function ApiTokens() {
+export function ApiTokens() {
   const [supabase] = useState(() => createClient());
   const [loaded, setLoaded] = useState<Loaded>({ kind: "loading" });
   const [serverReady, setServerReady] = useState(true);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
-  /** The token just created. It can't be read again once the dialog closes. */
+  /** The token just created. It can't be read again after leaving this page. */
   const [created, setCreated] = useState<{ id: string; token: string } | null>(null);
   const [revoking, setRevoking] = useState<string | null>(null);
   const demo = usingDemoData();
@@ -60,7 +44,7 @@ function ApiTokens() {
         if (cancelled) return;
         if (!error) setLoaded({ kind: "ready", tokens: rows ?? [] });
         else if (/(does not exist|could not find the table|schema cache)/i.test(error.message)) {
-          setLoaded({ kind: "error", message: "Run supabase migration 0021_api_tokens.sql, then reopen this dialog." });
+          setLoaded({ kind: "error", message: "Run supabase migration 0021_api_tokens.sql, then reload this page." });
         } else setLoaded({ kind: "error", message: error.message });
       });
     // Without a token the endpoint answers 401 when it's ready, and 503 when the server isn't set up.
@@ -112,23 +96,12 @@ function ApiTokens() {
 
   return (
     <>
-      <div className="flex items-center gap-2 border-b border-line-strong px-4 py-3">
-        <Bot className="size-4 text-fg-muted" />
-        <DialogPrimitive.Title className="text-[13px] font-medium text-fg-strong">API &amp; agents</DialogPrimitive.Title>
-        <div className="flex-1" />
-        <DialogPrimitive.Close
-          aria-label="Close"
-          className="flex size-7 items-center justify-center rounded-md text-fg-subtle hover:bg-white/[0.05] hover:text-fg"
-        >
-          <X className="size-4" />
-        </DialogPrimitive.Close>
-      </div>
-      <DialogPrimitive.Description className="px-4 pt-3 text-[12.5px] text-fg-muted">
+      <SettingsHeading title="API & agents">
         Let agents and scripts read and write issues, over MCP or from the command line. A token acts as you, in every
         workspace you belong to.
-      </DialogPrimitive.Description>
+      </SettingsHeading>
 
-      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-4 pt-3 pb-4">
+      <div className="space-y-6">
         {demo && <Notice>API tokens need a Supabase project. This demo keeps its data in your browser.</Notice>}
         {!demo && !serverReady && (
           <Notice>

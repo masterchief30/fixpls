@@ -132,7 +132,7 @@ Both use a personal API token and act as the person who created it: row level se
 and changes show up in the activity timeline under that person's name.
 
 Setup: run `supabase/migrations/0021_api_tokens.sql`, and make sure `SUPABASE_SECRET_KEY` is set on the server.
-Then open **API & agents** in the sidebar and create a token. It is shown once; only its hash is stored.
+Then click your name at the bottom of the sidebar, open **API & agents** and create a token. It is shown once; only its hash is stored.
 
 ### MCP
 

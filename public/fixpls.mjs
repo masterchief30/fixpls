@@ -73,7 +73,7 @@ Planning options
                              What an initiative links; repeat them for several
 
 Projects are backlog, planned, in_progress, paused, completed or canceled; initiatives are planned, active or completed.
-An issue is a key like NET-12. Projects, documents and initiatives go by name, id or link. Create a token in plsfix under "API & agents" in the sidebar.
+An issue is a key like NET-12. Projects, documents and initiatives go by name, id or link. Create a token in plsfix under "API & agents" in your settings (your name at the bottom of the sidebar).
 FIXPLS_URL and FIXPLS_TOKEN override the saved login.
 
 Examples

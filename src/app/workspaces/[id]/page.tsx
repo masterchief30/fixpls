@@ -76,6 +76,7 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
   if (query.projects !== undefined) return planning("Projects");
   if (query.initiatives !== undefined) return planning("Initiatives");
   if (query.documents !== undefined) return planning("Documents");
+  if (query.settings !== undefined) return planning("Settings");
   return { title: documentTitle(workspace.name) };
 }
 

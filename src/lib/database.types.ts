@@ -460,6 +460,26 @@ export interface Database {
           read_at?: string | null;
         };
       };
+      notification_preferences: {
+        Row: {
+          workspace_id: string;
+          user_id: string;
+          type: "assigned" | "mentioned" | "commented" | "status_changed" | "updated";
+          inbox: boolean;
+          email: boolean;
+        };
+        Insert: {
+          workspace_id: string;
+          user_id?: string;
+          type: "assigned" | "mentioned" | "commented" | "status_changed" | "updated";
+          inbox?: boolean;
+          email?: boolean;
+        };
+        Update: {
+          inbox?: boolean;
+          email?: boolean;
+        };
+      };
       item_favorites: {
         Row: {
           user_id: string;
