@@ -47,7 +47,7 @@ SUPABASE_SECRET_KEY=your-secret-key
 ```
 
 Find these in your Supabase project dashboard under **Project Settings > API**.
-The secret key is only used on the server, by the GitHub webhook (`SUPABASE_SERVICE_ROLE_KEY` works too). Never expose it to the browser.
+The secret key is only used on the server, by the GitHub webhook and the API (`SUPABASE_SERVICE_ROLE_KEY` works too). Never expose it to the browser.
 
 ### 4. Run Migrations
 
@@ -109,11 +109,64 @@ Open [http://localhost:3000](http://localhost:3000).
 
 Realtime is enabled on `items`, `comments`, `activity_log`, `categories`, and `workspace_members`. The workspace view subscribes to changes so new items, comments, and status updates appear instantly.
 
+## Agents and the command line
+
+plsfix has an MCP endpoint and a command line tool, so agents and scripts can keep bugs, tasks, specs and plans in it.
+Both use a personal API token and act as the person who created it: row level security applies as it does in the browser,
+and changes show up in the activity timeline under that person's name.
+
+Setup: run `supabase/migrations/0021_api_tokens.sql`, and make sure `SUPABASE_SECRET_KEY` is set on the server.
+Then open **API & agents** in the sidebar and create a token. It is shown once; only its hash is stored.
+
+### MCP
+
+Add a remote MCP server (Streamable HTTP) to your client:
+
+- **MCP endpoint**: `https://your-site/api/mcp`
+- **API key or token**: the `fpk_…` token, sent as `Authorization: Bearer fpk_…`
+
+```bash
+claude mcp add --transport http plsfix https://your-site/api/mcp --header "Authorization: Bearer fpk_…"
+```
+
+Tools: `list_workspaces`, `get_workspace`, `list_issues`, `get_issue`, `create_issue`, `update_issue`, `add_comment`,
+`link_issues`, `unlink_issues`, `create_label`. Issues are addressed by key, like `NET-12`. There is no delete tool:
+agents archive issues with `update_issue`.
+
+### Command line
+
+`fixpls` is a single file with no dependencies (Node 18.3 or newer), served by the site:
+
+```bash
+mkdir -p ~/.local/bin && curl -fsSL https://your-site/fixpls.mjs -o ~/.local/bin/fixpls && chmod +x ~/.local/bin/fixpls
+```
+
+```bash
+fixpls login --url https://your-site --token fpk_…
+```
+
+```bash
+fixpls list --assignee me
+fixpls create "Spec: CSV export" --label Spec --file spec.md
+fixpls update NET-12 --status "In progress"
+fixpls show NET-12 --json
+```
+
+`fixpls help` lists every command. `FIXPLS_URL` and `FIXPLS_TOKEN` work instead of logging in, and `--json` prints the
+server's JSON.
+
+### How a token becomes a session
+
+The server looks the token up by its hash, then queries Supabase as its owner. With `SUPABASE_JWT_SECRET` set (the
+project's legacy JWT secret) it signs a short-lived access token itself. Without it, it asks Supabase Auth for a session
+through a one-time sign-in link that is never emailed; this counts as a sign-in for that person, and replaces a password
+reset link they haven't used yet.
+
 ## Deploy to Vercel
 
 1. Push your code to GitHub
 2. Import the repo on [Vercel](https://vercel.com)
-3. Add the environment variables (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`)
+3. Add the environment variables (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`, and optionally `SUPABASE_JWT_SECRET`)
 4. Deploy
 
 ## Project Structure

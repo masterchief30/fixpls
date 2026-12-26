@@ -689,9 +689,34 @@ export interface Database {
           created_at?: string;
         };
       };
+      api_tokens: {
+        Row: {
+          id: string;
+          user_id: string;
+          name: string;
+          token_hash: string;
+          token_prefix: string;
+          created_at: string;
+          last_used_at: string | null;
+        };
+        Insert: never;
+        Update: never;
+      };
     };
     Views: {};
     Functions: {
+      create_api_token: {
+        Args: {
+          p_name: string;
+        };
+        Returns: Json;
+      };
+      use_api_token: {
+        Args: {
+          p_token_hash: string;
+        };
+        Returns: string | null;
+      };
       resolve_company_for_email: {
         Args: {
           p_workspace_id: string;

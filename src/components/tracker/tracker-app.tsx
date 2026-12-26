@@ -7,6 +7,7 @@ import {
   ArchiveRestore,
   Bell,
   BellOff,
+  Bot,
   Boxes,
   Building2,
   CalendarDays,
@@ -87,6 +88,7 @@ import { RelationIcon, relationIssueOptions, useAddRelation, useRelationPicker }
 import { SaveViewDialog } from "./save-view-dialog";
 import { ShortcutsDialog } from "./shortcuts-dialog";
 import { TrackerSidebar, type SettingsDialog, type SidebarPage } from "./sidebar";
+import { ApiTokensDialog } from "./api-tokens-dialog";
 import { GithubSettingsDialog } from "./github-settings-dialog";
 import { MembersDialog } from "./members-dialog";
 import { TemplatesDialog } from "./templates-dialog";
@@ -1190,7 +1192,8 @@ function TrackerShell() {
     }
     list.push(
       { id: "members", group: "Workspace", label: data.isAdmin ? "Manage members" : "Members", keywords: "team people", icon: <Users className="size-3.5" />, run: () => setSettings("members") },
-      { id: "templates", group: "Workspace", label: "Manage issue templates", icon: <LayoutTemplate className="size-3.5" />, run: () => setSettings("templates") }
+      { id: "templates", group: "Workspace", label: "Manage issue templates", icon: <LayoutTemplate className="size-3.5" />, run: () => setSettings("templates") },
+      { id: "api", group: "Workspace", label: "API tokens & agents", keywords: "mcp cli command line token key connect", icon: <Bot className="size-3.5" />, run: () => setSettings("api") }
     );
     if (data.isAdmin) {
       list.push(
@@ -1471,6 +1474,7 @@ function TrackerShell() {
         onOpenChange={(open) => !open && setSettings(null)}
       />
       <GithubSettingsDialog open={settings === "github"} onOpenChange={(open) => !open && setSettings(null)} />
+      <ApiTokensDialog open={settings === "api"} onOpenChange={(open) => !open && setSettings(null)} />
       <TemplatesDialog
         open={settings === "templates"}
         onOpenChange={(open) => !open && setSettings(null)}
