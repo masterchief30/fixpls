@@ -88,6 +88,7 @@ import { IssueView } from "./issue-view";
 import { PickerProvider } from "./picker";
 import { DocumentIcon, InitiativeIcon, ProjectIcon } from "./planning-icons";
 import type { PlanningNav } from "./planning-ui";
+import { pageSubscribers } from "./use-planning";
 import { ProjectPage, ProjectsPage } from "./projects";
 import { useApplyUpdates, usePropertyPicker, type PropertyKind } from "./properties";
 import { RelationIcon, relationIssueOptions, useAddRelation, useRelationPicker } from "./relations";
@@ -642,6 +643,20 @@ function TrackerShell() {
     [actions, data.subscribedIds, data.prefix]
   );
 
+  /** The project, initiative or document on screen, including one opened from the inbox. */
+  const openPage = useMemo(
+    () => (!openIssue && planningName && shownPage && "id" in shownPage ? { kind: shownPage.kind, id: shownPage.id, name: planningName } : null),
+    [openIssue, planningName, shownPage]
+  );
+  const pageSubscribed =
+    !!openPage && pageSubscribers(data.planningSubscriptions, openPage.kind, openPage.id).includes(data.currentUser.id);
+  const togglePageSubscribed = useCallback(() => {
+    if (!openPage) return;
+    void actions.setPageSubscribed(openPage.kind, openPage.id, !pageSubscribed).then((ok) => {
+      if (ok) toast(`${pageSubscribed ? "Unsubscribed from" : "Subscribed to"} ${openPage.name}`);
+    });
+  }, [actions, openPage, pageSubscribed]);
+
   const toggleFavorite = useCallback(
     (issue: Item) => {
       const favorite = !data.favoriteIds.includes(issue.id);
@@ -960,6 +975,9 @@ function TrackerShell() {
         if (target) {
           event.preventDefault();
           toggleSubscribed(target);
+        } else if (openPage) {
+          event.preventDefault();
+          togglePageSubscribed();
         }
         return;
       }
@@ -1108,6 +1126,8 @@ function TrackerShell() {
     pickFor,
     pickRelationFor,
     toggleSubscribed,
+    openPage,
+    togglePageSubscribed,
     toggleInboxRead,
     deleteInboxEntry,
     copyText,
@@ -1116,6 +1136,17 @@ function TrackerShell() {
   // ---- Command menu -----------------------------------------------------
   const commands: Command[] = useMemo(() => {
     const list: Command[] = [];
+    if (openPage && targets.length === 0) {
+      list.push({
+        id: "subscribe-page",
+        group: openPage.name,
+        label: `${pageSubscribed ? "Unsubscribe from" : "Subscribe to"} ${openPage.kind}`,
+        shortcut: ["Shift", "S"],
+        keywords: "notifications notify follow watch",
+        icon: pageSubscribed ? <BellOff className="size-3.5" /> : <Bell className="size-3.5" />,
+        run: togglePageSubscribed,
+      });
+    }
     if (targets.length > 0) {
       const single = targets.length === 1 ? targets[0] : null;
       const group = single ? issueKey(data.prefix, single) : `${targets.length} selected issues`;
@@ -1412,6 +1443,9 @@ function TrackerShell() {
     resetSavedView,
     addRelation,
     toggleArchive,
+    openPage,
+    pageSubscribed,
+    togglePageSubscribed,
     toggleSubscribed,
     toggleFavorite,
     nav,

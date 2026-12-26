@@ -432,7 +432,7 @@ export interface Database {
           project_id?: string | null;
           initiative_id?: string | null;
           comment_id: string | null;
-          type: "assigned" | "mentioned" | "commented" | "status_changed";
+          type: "assigned" | "mentioned" | "commented" | "status_changed" | "updated";
           from_value: string | null;
           to_value: string | null;
           body: string | null;
@@ -449,7 +449,7 @@ export interface Database {
           project_id?: string | null;
           initiative_id?: string | null;
           comment_id?: string | null;
-          type: "assigned" | "mentioned" | "commented" | "status_changed";
+          type: "assigned" | "mentioned" | "commented" | "status_changed" | "updated";
           from_value?: string | null;
           to_value?: string | null;
           body?: string | null;
@@ -786,6 +786,30 @@ export interface Database {
           created_by?: string | null;
           created_at?: string;
           updated_at?: string;
+        };
+      };
+      planning_subscriptions: {
+        Row: {
+          id: string;
+          workspace_id: string;
+          user_id: string;
+          /** Exactly one of these three. */
+          document_id: string | null;
+          project_id: string | null;
+          initiative_id: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          workspace_id: string;
+          user_id?: string;
+          document_id?: string | null;
+          project_id?: string | null;
+          initiative_id?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          created_at?: string;
         };
       };
       project_contributors: {

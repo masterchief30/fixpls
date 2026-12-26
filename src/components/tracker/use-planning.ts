@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { createClient } from "@/lib/supabase/client";
-import type { DocumentInfo, Initiative, InitiativeItem, InitiativeProject, PlanningDocument, Project, ProjectContributor } from "@/lib/types";
+import type { DocumentInfo, Initiative, InitiativeItem, InitiativeProject, PlanningDocument, PlanningSubscription, Project, ProjectContributor } from "@/lib/types";
 import { toast } from "./toaster";
 
 /** Projects, documents and initiatives (migration 0022), kept beside the issues in TrackerProvider. */
@@ -21,6 +21,16 @@ export type DocumentPlace = Pick<DocumentInfo, "project_id" | "initiative_id">;
 export type DocumentPatch = Partial<DocumentPlace & Pick<DocumentInfo, "title">>;
 export type DocumentBody = Pick<PlanningDocument, "content" | "version">;
 
+/** The kinds of page people can subscribe to, like issues. */
+export type PageKind = "document" | "project" | "initiative";
+
+const pageColumn = (kind: PageKind) => `${kind}_id` as const;
+
+/** Everyone who subscribes to a page. */
+export function pageSubscribers(subscriptions: PlanningSubscription[], kind: PageKind, id: string) {
+  return subscriptions.filter((s) => s[pageColumn(kind)] === id).map((s) => s.user_id);
+}
+
 export interface PlanningInit {
   initialProjects: Project[];
   initialProjectContributors: ProjectContributor[];
@@ -28,6 +38,7 @@ export interface PlanningInit {
   initialInitiativeProjects: InitiativeProject[];
   initialInitiativeItems: InitiativeItem[];
   initialDocuments: DocumentInfo[];
+  initialPlanningSubscriptions: PlanningSubscription[];
 }
 
 export interface PlanningData {
@@ -41,6 +52,8 @@ export interface PlanningData {
   initiativeItems: InitiativeItem[];
   documents: DocumentInfo[];
   documentById: Map<string, DocumentInfo>;
+  /** Who gets notified about which page; the database adds most of them. */
+  planningSubscriptions: PlanningSubscription[];
 }
 
 export interface PlanningActions {
@@ -49,6 +62,8 @@ export interface PlanningActions {
   deleteProject: (id: string) => Promise<boolean>;
   /** Adds people to a project by hand, or takes them off again. */
   setProjectContributors: (projectId: string, userIds: string[], added: boolean) => Promise<boolean>;
+  /** Subscribes the current user to a page, or unsubscribes them. */
+  setPageSubscribed: (kind: PageKind, id: string, subscribed: boolean) => Promise<boolean>;
   createInitiative: (draft: InitiativeDraft) => Promise<Initiative | null>;
   updateInitiative: (id: string, patch: InitiativePatch) => Promise<boolean>;
   deleteInitiative: (id: string) => Promise<boolean>;
@@ -92,6 +107,7 @@ export function usePlanning({
   const [initiativeProjects, setInitiativeProjects] = useState(init.initialInitiativeProjects);
   const [initiativeItems, setInitiativeItems] = useState(init.initialInitiativeItems);
   const [documents, setDocuments] = useState(init.initialDocuments);
+  const [subscriptions, setSubscriptions] = useState(init.initialPlanningSubscriptions);
 
   const refetchProjects = useCallback(async () => {
     const { data, error } = await supabase.from("projects").select("*").eq("workspace_id", workspaceId);
@@ -130,6 +146,26 @@ export function usePlanning({
     setDocuments(rows);
     void ensureProfiles(rows.flatMap((d) => [d.created_by ?? "", d.updated_by ?? ""]));
   }, [supabase, workspaceId, ensureProfiles]);
+
+  const refetchSubscriptions = useCallback(async () => {
+    const { data, error } = await supabase.from("planning_subscriptions").select("*").eq("workspace_id", workspaceId);
+    if (!error && data) setSubscriptions(data as PlanningSubscription[]);
+  }, [supabase, workspaceId]);
+
+  // On its own too: a channel with a table the database doesn't have delivers nothing.
+  useEffect(() => {
+    const channel = supabase
+      .channel(`tracker-planning-subscriptions-${workspaceId}`)
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "planning_subscriptions", filter: `workspace_id=eq.${workspaceId}` },
+        () => refetchSubscriptions()
+      )
+      .subscribe();
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [supabase, workspaceId, refetchSubscriptions]);
 
   // Its own channel, so a database without migration 0022 can't break the others.
   useEffect(() => {
@@ -217,6 +253,34 @@ export function usePlanning({
       return true;
     },
     [supabase, workspaceId, refetchContributors]
+  );
+
+  const setPageSubscribed = useCallback(
+    async (kind: PageKind, id: string, subscribed: boolean) => {
+      const column = pageColumn(kind);
+      const row = {
+        workspace_id: workspaceId,
+        user_id: currentUserId,
+        document_id: null,
+        project_id: null,
+        initiative_id: null,
+        [column]: id,
+      };
+      setSubscriptions((rows) => [
+        ...rows.filter((s) => s.user_id !== currentUserId || s[column] !== id),
+        ...(subscribed ? [{ ...row, id: `${kind}-${id}`, created_at: new Date().toISOString() }] : []),
+      ]);
+      const { error } = subscribed
+        ? await supabase.from("planning_subscriptions").insert(row)
+        : await supabase.from("planning_subscriptions").delete().eq(column, id).eq("user_id", currentUserId);
+      if (error && !/duplicate key/i.test(error.message)) {
+        toast.error(subscribed ? "Couldn't subscribe" : "Couldn't unsubscribe", error.message);
+        await refetchSubscriptions();
+        return false;
+      }
+      return true;
+    },
+    [supabase, workspaceId, currentUserId, refetchSubscriptions]
   );
 
   const createInitiative = useCallback(
@@ -409,8 +473,9 @@ export function usePlanning({
       projectContributors: contributors,
       documents,
       documentById: new Map(documents.map((d) => [d.id, d])),
+      planningSubscriptions: subscriptions,
     }),
-    [projects, contributors, initiatives, initiativeProjects, initiativeItems, documents]
+    [projects, contributors, initiatives, initiativeProjects, initiativeItems, documents, subscriptions]
   );
 
   const planningActions = useMemo<PlanningActions>(
@@ -419,6 +484,7 @@ export function usePlanning({
       updateProject,
       deleteProject,
       setProjectContributors,
+      setPageSubscribed,
       createInitiative,
       updateInitiative,
       deleteInitiative,
@@ -435,6 +501,7 @@ export function usePlanning({
       updateProject,
       deleteProject,
       setProjectContributors,
+      setPageSubscribed,
       createInitiative,
       updateInitiative,
       deleteInitiative,

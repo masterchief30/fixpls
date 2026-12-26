@@ -38,6 +38,7 @@ import {
   PropAction,
   SummaryInput,
   TargetLabel,
+  SubscribeButton,
   usePlanningPickers,
   type PlanningNav,
 } from "./planning-ui";
@@ -196,6 +197,7 @@ export function ProjectPage({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <PageHeader crumbs={[{ label: "Projects", onClick: nav.openProjects }, { label: project.name }]} onOpenSidebar={nav.openSidebar}>
+        <SubscribeButton kind="project" id={project.id} />
         <PageMenu
           label="Project actions"
           query={`project=${project.id}`}

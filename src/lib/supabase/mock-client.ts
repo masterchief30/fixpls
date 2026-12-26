@@ -4,7 +4,7 @@ type Row = Record<string, unknown>;
 type MockError = { message: string; code?: string } | null;
 type MockResult = { data: unknown; error: MockError };
 
-const SEED_VERSION = "plsfix_demo_seeded_v8";
+const SEED_VERSION = "plsfix_demo_seeded_v9";
 
 function uuidv4() {
   if (typeof crypto !== "undefined" && crypto.randomUUID) {
@@ -292,7 +292,40 @@ function seed() {
     { id: sid(650), workspace_id: wsId, item_id: sid(105), related_item_id: sid(101), type: "blocks", created_by: ALEX_ID, created_at: ago(20) },
     { id: sid(651), workspace_id: wsId, item_id: sid(100), related_item_id: sid(104), type: "related", created_by: DEMO_USER_ID, created_at: ago(3) },
   ]);
+  const subscription = (n: number, user_id: string, page: Record<string, unknown>) => ({
+    id: sid(n),
+    workspace_id: wsId,
+    user_id,
+    document_id: null,
+    project_id: null,
+    initiative_id: null,
+    created_at: ago(24 * 9),
+    ...page,
+  });
+  setTable("planning_subscriptions", [
+    subscription(1030, DEMO_USER_ID, { project_id: sid(1000) }),
+    subscription(1031, DEMO_USER_ID, { project_id: sid(1001) }),
+    subscription(1032, ALEX_ID, { project_id: sid(1001) }),
+    subscription(1033, DEMO_USER_ID, { initiative_id: sid(1010) }),
+    subscription(1034, DEMO_USER_ID, { document_id: sid(1020) }),
+    subscription(1035, ALEX_ID, { document_id: sid(1020) }),
+  ]);
   setTable("notifications", [
+    {
+      id: sid(705),
+      workspace_id: wsId,
+      user_id: DEMO_USER_ID,
+      actor_id: ALEX_ID,
+      item_id: null,
+      project_id: sid(1001),
+      comment_id: null,
+      type: "status_changed",
+      from_value: "backlog",
+      to_value: "planned",
+      body: null,
+      read_at: null,
+      created_at: ago(0.5),
+    },
     {
       id: sid(704),
       workspace_id: wsId,

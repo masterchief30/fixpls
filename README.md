@@ -117,7 +117,9 @@ Realtime is enabled on `items`, `comments`, `activity_log`, `categories`, and `w
   If two people edit one at once, the second to save is asked which text to keep.
 - An **initiative** tracks a company goal. It links any number of projects and issues, and its progress counts both.
 
-An @mention in a document, or in a project's or initiative's overview, notifies that person in their inbox.
+They notify people the way issues do. You're subscribed when you create one, lead, own or contribute to it, edit a
+document, or are @mentioned in it; the bell in the page header subscribes or unsubscribes you. Subscribers hear about
+status changes and document edits. Setup: run `supabase/migrations/0027_planning_notifications.sql`.
 
 Members can create and edit all three. Deleting a project or initiative takes an admin, and keeps its issues and documents.
 

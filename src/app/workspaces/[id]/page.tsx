@@ -20,6 +20,7 @@ import {
   ItemRelation,
   Notification,
   Profile,
+  PlanningSubscription,
   Project,
   ProjectContributor,
   PullRequest,
@@ -121,6 +122,7 @@ export default async function WorkspacePage({ params }: PageProps) {
     { data: initiativeProjects },
     { data: initiativeItems },
     { data: documents },
+    { data: planningSubscriptions },
   ] = await Promise.all([
     getWorkspace(id),
     supabase
@@ -161,6 +163,8 @@ export default async function WorkspacePage({ params }: PageProps) {
       .from("documents")
       .select("id, workspace_id, project_id, initiative_id, title, version, created_by, updated_by, created_at, updated_at")
       .eq("workspace_id", id),
+    // Migration 0027; empty until it runs.
+    supabase.from("planning_subscriptions").select("*").eq("workspace_id", id),
   ]);
 
   if (itemsError) {
@@ -222,6 +226,7 @@ export default async function WorkspacePage({ params }: PageProps) {
       initialInitiativeProjects={(initiativeProjects ?? []) as unknown as InitiativeProject[]}
       initialInitiativeItems={(initiativeItems ?? []) as unknown as InitiativeItem[]}
       initialDocuments={safeDocuments}
+      initialPlanningSubscriptions={(planningSubscriptions ?? []) as unknown as PlanningSubscription[]}
     />
   );
 }

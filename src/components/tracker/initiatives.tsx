@@ -32,6 +32,7 @@ import {
   SectionHeader,
   SummaryInput,
   TargetLabel,
+  SubscribeButton,
   usePlanningPickers,
   type PlanningNav,
 } from "./planning-ui";
@@ -174,6 +175,7 @@ export function InitiativePage({
         crumbs={[{ label: "Initiatives", onClick: nav.openInitiatives }, { label: initiative.name }]}
         onOpenSidebar={nav.openSidebar}
       >
+        <SubscribeButton kind="initiative" id={initiative.id} />
         <PageMenu
           label="Initiative actions"
           query={`initiative=${initiative.id}`}

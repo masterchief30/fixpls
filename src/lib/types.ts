@@ -29,6 +29,7 @@ export type PullRequest = Database["public"]["Tables"]["pull_requests"]["Row"];
 export type ApiToken = Database["public"]["Tables"]["api_tokens"]["Row"];
 export type Project = Database["public"]["Tables"]["projects"]["Row"];
 export type ProjectContributor = Database["public"]["Tables"]["project_contributors"]["Row"];
+export type PlanningSubscription = Database["public"]["Tables"]["planning_subscriptions"]["Row"];
 export type Initiative = Database["public"]["Tables"]["initiatives"]["Row"];
 export type InitiativeProject = Database["public"]["Tables"]["initiative_projects"]["Row"];
 export type InitiativeItem = Database["public"]["Tables"]["initiative_items"]["Row"];

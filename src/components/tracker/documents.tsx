@@ -13,6 +13,7 @@ import {
   PlanningEmpty,
   PrimaryButton,
   PropAction,
+  SubscribeButton,
   usePlanningPickers,
   type PlanningNav,
 } from "./planning-ui";
@@ -136,6 +137,7 @@ export function DocumentPage({ document, isNew, nav }: { document: DocumentInfo;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <PageHeader crumbs={[...crumbs, { label: document.title }]} onOpenSidebar={nav.openSidebar}>
+        <SubscribeButton kind="document" id={document.id} />
         <PageMenu
           label="Document actions"
           query={`document=${document.id}`}

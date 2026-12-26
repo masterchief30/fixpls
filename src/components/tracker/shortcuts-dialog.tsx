@@ -29,6 +29,7 @@ export function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenC
         ["My issues / All issues", ["G", "M / I"]],
         ["Projects / Documents", ["G", "P / D"]],
         ["Initiatives", ["G", "T"]],
+        ["Subscribe to the open page", ["Shift", "S"]],
       ],
     },
     {

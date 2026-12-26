@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useCallback, useState, type ReactNode } from "react";
-import { CalendarDays, CalendarX2, ChevronRight, ListPlus, Menu, Plus } from "lucide-react";
+import { Bell, BellOff, CalendarDays, CalendarX2, ChevronRight, ListPlus, Menu, Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { NONE, formatDue, issueKey } from "@/lib/tracker";
 import { progressOf, type Progress } from "@/lib/planning";
@@ -16,7 +16,8 @@ import { shortDate } from "./issue-list";
 import { usePicker, type PickerOption } from "./picker";
 import { DocumentIcon } from "./planning-icons";
 import { propertyOptions, propertySuggestions } from "./properties";
-import { useTracker } from "./tracker-provider";
+import { useTracker, useTrackerActions } from "./tracker-provider";
+import { pageSubscribers, type PageKind } from "./use-planning";
 import { orderedStatusNames } from "./view-model";
 
 /** Pieces shared by the project, initiative and document pages. */
@@ -69,6 +70,30 @@ export function PageHeader({
       <div className="flex-1" />
       {children}
     </header>
+  );
+}
+
+/** Whether you're notified about this page. */
+export function SubscribeButton({ kind, id }: { kind: PageKind; id: string }) {
+  const data = useTracker();
+  const { setPageSubscribed } = useTrackerActions();
+  const subscribers = pageSubscribers(data.planningSubscriptions, kind, id);
+  const subscribed = subscribers.includes(data.currentUser.id);
+  const what = kind === "document" ? "edits and mentions" : "status changes and mentions";
+  return (
+    <button
+      type="button"
+      onClick={() => void setPageSubscribed(kind, id, !subscribed)}
+      title={
+        (subscribed ? `Stop getting notified about this ${kind}` : `Get notified about ${what}`) +
+        (subscribers.length ? `\nSubscribers: ${subscribers.map((user) => data.personLabel(user)).join(", ")}` : "")
+      }
+      className="flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-[12.5px] text-fg-muted hover:bg-white/[0.05] hover:text-fg"
+    >
+      {subscribed ? <BellOff className="size-3.5" /> : <Bell className="size-3.5" />}
+      <span className="hidden sm:inline">{subscribed ? "Unsubscribe" : "Subscribe"}</span>
+      <span className="sr-only sm:hidden">{subscribed ? "Unsubscribe" : "Subscribe"}</span>
+    </button>
   );
 }
 

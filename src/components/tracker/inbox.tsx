@@ -15,6 +15,7 @@ import {
   UserRound,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { INITIATIVE_STATUSES, PROJECT_STATUSES } from "@/lib/planning";
 import type { Item, Notification } from "@/lib/types";
 import { issueKey } from "@/lib/tracker";
 import {
@@ -77,10 +78,18 @@ export function groupNotifications(notifications: Notification[], data: InboxSou
 const PLACES = { document: "Document", project: "Project", initiative: "Initiative" };
 const PLACE_ICONS = { document: DocumentIcon, project: ProjectIcon, initiative: InitiativeIcon };
 
+function statusName({ project_id, initiative_id, to_value }: Notification) {
+  if (project_id) return PROJECT_STATUSES.find((s) => s.value === to_value)?.label;
+  if (initiative_id) return INITIATIVE_STATUSES.find((s) => s.value === to_value)?.label;
+  return to_value;
+}
+
 function describeNotification(notification: Notification) {
   switch (notification.type) {
     case "assigned":
-      return "assigned the issue to you";
+      if (notification.item_id) return "assigned the issue to you";
+      if (notification.to_value === "contributor") return "added you as a contributor";
+      return `made you the ${notification.to_value ?? "lead"}`;
     case "mentioned":
       if (notification.comment_id) return "mentioned you in a comment";
       if (notification.item_id) return "mentioned you in the description";
@@ -88,7 +97,9 @@ function describeNotification(notification: Notification) {
     case "commented":
       return "commented";
     case "status_changed":
-      return `changed the status to ${notification.to_value ?? "a new status"}`;
+      return `changed the status to ${statusName(notification) ?? "a new status"}`;
+    case "updated":
+      return "edited the document";
   }
 }
 
@@ -220,7 +231,7 @@ export function InboxView({
             {filter === "unread" && all.length > 0 ? "No unread notifications" : "You're all caught up"}
           </p>
           <p className="max-w-xs text-fg-muted">
-            You&apos;re notified when someone assigns you, mentions you in an issue or a document, or updates an issue you subscribe to.
+            You&apos;re notified when someone assigns you, mentions you, or makes you a project&apos;s lead or contributor, and about changes to anything you subscribe to.
           </p>
         </div>
       ) : (
