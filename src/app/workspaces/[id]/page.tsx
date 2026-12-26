@@ -11,11 +11,17 @@ import {
   Company,
   CompanyDomain,
   Component,
+  DocumentInfo,
+  Initiative,
+  InitiativeItem,
+  InitiativeProject,
   IssueTemplate,
   Item,
   ItemRelation,
   Notification,
   Profile,
+  Project,
+  ProjectContributor,
   PullRequest,
   Status,
   WorkspaceMember,
@@ -32,8 +38,15 @@ const getWorkspace = cache(async (id: string) => {
   return (data as WorkspaceSummary | null) ?? null;
 });
 
+const PLANNING_PARAMS = [
+  ["project", "projects", "name"],
+  ["initiative", "initiatives", "name"],
+  ["document", "documents", "title"],
+] as const;
+
 export async function generateMetadata({ params, searchParams }: PageProps): Promise<Metadata> {
-  const [{ id }, { issue }] = await Promise.all([params, searchParams]);
+  const [{ id }, query] = await Promise.all([params, searchParams]);
+  const { issue } = query;
   const workspace = await getWorkspace(id);
   if (!workspace) return { title: "plsfix" };
 
@@ -48,6 +61,20 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
       .maybeSingle();
     if (data) return { title: documentTitle(workspace.name, data) };
   }
+
+  // The same titles tracker-app sets as you move between planning pages.
+  const planning = (name: string) => ({ title: `${name} · ${workspace.name}` });
+  for (const [param, table, column] of PLANNING_PARAMS) {
+    const rowId = query[param];
+    if (typeof rowId !== "string") continue;
+    const supabase = await createClient();
+    const { data } = await supabase.from(table).select(column).eq("workspace_id", id).eq("id", rowId).maybeSingle();
+    const name = (data as Record<string, string> | null)?.[column];
+    if (name) return planning(name);
+  }
+  if (query.projects !== undefined) return planning("Projects");
+  if (query.initiatives !== undefined) return planning("Initiatives");
+  if (query.documents !== undefined) return planning("Documents");
   return { title: documentTitle(workspace.name) };
 }
 
@@ -88,6 +115,12 @@ export default async function WorkspacePage({ params }: PageProps) {
     { data: templates },
     { data: subscriptions },
     { data: pullRequests },
+    { data: projects },
+    { data: projectContributors },
+    { data: initiatives },
+    { data: initiativeProjects },
+    { data: initiativeItems },
+    { data: documents },
   ] = await Promise.all([
     getWorkspace(id),
     supabase
@@ -118,6 +151,16 @@ export default async function WorkspacePage({ params }: PageProps) {
     supabase.from("item_subscriptions").select("item_id").eq("workspace_id", id).eq("user_id", user.id),
     // Migration 0019; empty until it runs.
     supabase.from("pull_requests").select("*").eq("workspace_id", id),
+    // Migration 0022; empty until it runs. Document contents load when a document is opened.
+    supabase.from("projects").select("*").eq("workspace_id", id),
+    supabase.from("project_contributors").select("*").eq("workspace_id", id),
+    supabase.from("initiatives").select("*").eq("workspace_id", id),
+    supabase.from("initiative_projects").select("*").eq("workspace_id", id),
+    supabase.from("initiative_items").select("*").eq("workspace_id", id),
+    supabase
+      .from("documents")
+      .select("id, workspace_id, project_id, initiative_id, title, version, created_by, updated_by, created_at, updated_at")
+      .eq("workspace_id", id),
   ]);
 
   if (itemsError) {
@@ -127,11 +170,17 @@ export default async function WorkspacePage({ params }: PageProps) {
   const safeItems = (items ?? []) as unknown as Item[];
   const rawMembers = (members ?? []) as unknown as WorkspaceMember[];
   const safeNotifications = (notifications ?? []) as unknown as Notification[];
+  const safeProjects = (projects ?? []) as unknown as Project[];
+  const safeInitiatives = (initiatives ?? []) as unknown as Initiative[];
+  const safeDocuments = (documents ?? []) as unknown as DocumentInfo[];
   const profileIds = Array.from(
     new Set([
       ...rawMembers.map((member) => member.user_id),
       ...safeItems.flatMap((item) => [item.created_by, item.assignee_id]).filter((v): v is string => Boolean(v)),
       ...safeNotifications.map((n) => n.actor_id).filter((v): v is string => Boolean(v)),
+      ...safeProjects.map((p) => p.lead_id).filter((v): v is string => Boolean(v)),
+      ...safeInitiatives.map((i) => i.owner_id).filter((v): v is string => Boolean(v)),
+      ...safeDocuments.flatMap((d) => [d.created_by, d.updated_by]).filter((v): v is string => Boolean(v)),
     ])
   );
   const { data: profiles } =
@@ -167,6 +216,12 @@ export default async function WorkspacePage({ params }: PageProps) {
       initialTemplates={(templates ?? []) as unknown as IssueTemplate[]}
       initialSubscriptions={((subscriptions ?? []) as unknown as { item_id: string }[]).map((row) => row.item_id)}
       initialPullRequests={(pullRequests ?? []) as unknown as PullRequest[]}
+      initialProjects={safeProjects}
+      initialProjectContributors={(projectContributors ?? []) as unknown as ProjectContributor[]}
+      initialInitiatives={safeInitiatives}
+      initialInitiativeProjects={(initiativeProjects ?? []) as unknown as InitiativeProject[]}
+      initialInitiativeItems={(initiativeItems ?? []) as unknown as InitiativeItem[]}
+      initialDocuments={safeDocuments}
     />
   );
 }

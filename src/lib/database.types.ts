@@ -21,7 +21,11 @@ export type ActivityActionType =
   | "due_date_change"
   | "archive_change"
   | "relation_change"
-  | "pull_request";
+  | "pull_request"
+  | "project_change";
+
+export type ProjectStatus = "backlog" | "planned" | "in_progress" | "paused" | "completed" | "canceled";
+export type InitiativeStatus = "planned" | "active" | "completed";
 
 export interface Database {
   public: {
@@ -230,6 +234,7 @@ export interface Database {
           parent_id: string | null;
           due_date: string | null;
           archived_at: string | null;
+          project_id: string | null;
         };
         Insert: {
           id?: string;
@@ -253,6 +258,7 @@ export interface Database {
           parent_id?: string | null;
           due_date?: string | null;
           archived_at?: string | null;
+          project_id?: string | null;
         };
         Update: {
           id?: string;
@@ -276,6 +282,7 @@ export interface Database {
           parent_id?: string | null;
           due_date?: string | null;
           archived_at?: string | null;
+          project_id?: string | null;
         };
       };
       item_component_links: {
@@ -419,7 +426,11 @@ export interface Database {
           workspace_id: string;
           user_id: string;
           actor_id: string | null;
-          item_id: string;
+          /** What it's about: exactly one of these four. The last three come with migration 0022. */
+          item_id: string | null;
+          document_id?: string | null;
+          project_id?: string | null;
+          initiative_id?: string | null;
           comment_id: string | null;
           type: "assigned" | "mentioned" | "commented" | "status_changed";
           from_value: string | null;
@@ -433,7 +444,10 @@ export interface Database {
           workspace_id: string;
           user_id: string;
           actor_id?: string | null;
-          item_id: string;
+          item_id?: string | null;
+          document_id?: string | null;
+          project_id?: string | null;
+          initiative_id?: string | null;
           comment_id?: string | null;
           type: "assigned" | "mentioned" | "commented" | "status_changed";
           from_value?: string | null;
@@ -687,6 +701,192 @@ export interface Database {
           accepted_at?: string | null;
           accepted_by?: string | null;
           created_at?: string;
+        };
+      };
+      projects: {
+        Row: {
+          id: string;
+          workspace_id: string;
+          name: string;
+          summary: string | null;
+          description: string | null;
+          status: ProjectStatus;
+          lead_id: string | null;
+          start_date: string | null;
+          target_date: string | null;
+          created_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          workspace_id: string;
+          name: string;
+          summary?: string | null;
+          description?: string | null;
+          status?: ProjectStatus;
+          lead_id?: string | null;
+          start_date?: string | null;
+          target_date?: string | null;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          workspace_id?: string;
+          name?: string;
+          summary?: string | null;
+          description?: string | null;
+          status?: ProjectStatus;
+          lead_id?: string | null;
+          start_date?: string | null;
+          target_date?: string | null;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+      };
+      initiatives: {
+        Row: {
+          id: string;
+          workspace_id: string;
+          name: string;
+          summary: string | null;
+          description: string | null;
+          status: InitiativeStatus;
+          owner_id: string | null;
+          target_date: string | null;
+          created_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          workspace_id: string;
+          name: string;
+          summary?: string | null;
+          description?: string | null;
+          status?: InitiativeStatus;
+          owner_id?: string | null;
+          target_date?: string | null;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          workspace_id?: string;
+          name?: string;
+          summary?: string | null;
+          description?: string | null;
+          status?: InitiativeStatus;
+          owner_id?: string | null;
+          target_date?: string | null;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+      };
+      project_contributors: {
+        Row: {
+          project_id: string;
+          user_id: string;
+          workspace_id: string;
+          created_at: string;
+        };
+        Insert: {
+          project_id: string;
+          user_id: string;
+          workspace_id: string;
+          created_at?: string;
+        };
+        Update: {
+          project_id?: string;
+          user_id?: string;
+          workspace_id?: string;
+          created_at?: string;
+        };
+      };
+      initiative_projects: {
+        Row: {
+          initiative_id: string;
+          project_id: string;
+          workspace_id: string;
+          created_at: string;
+        };
+        Insert: {
+          initiative_id: string;
+          project_id: string;
+          workspace_id: string;
+          created_at?: string;
+        };
+        Update: {
+          initiative_id?: string;
+          project_id?: string;
+          workspace_id?: string;
+          created_at?: string;
+        };
+      };
+      initiative_items: {
+        Row: {
+          initiative_id: string;
+          item_id: string;
+          workspace_id: string;
+          created_at: string;
+        };
+        Insert: {
+          initiative_id: string;
+          item_id: string;
+          workspace_id: string;
+          created_at?: string;
+        };
+        Update: {
+          initiative_id?: string;
+          item_id?: string;
+          workspace_id?: string;
+          created_at?: string;
+        };
+      };
+      documents: {
+        Row: {
+          id: string;
+          workspace_id: string;
+          project_id: string | null;
+          initiative_id: string | null;
+          title: string;
+          content: string;
+          version: number;
+          created_by: string | null;
+          updated_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          workspace_id: string;
+          project_id?: string | null;
+          initiative_id?: string | null;
+          title?: string;
+          content?: string;
+          version?: number;
+          created_by?: string | null;
+          updated_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          workspace_id?: string;
+          project_id?: string | null;
+          initiative_id?: string | null;
+          title?: string;
+          content?: string;
+          version?: number;
+          created_by?: string | null;
+          updated_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
         };
       };
       api_tokens: {

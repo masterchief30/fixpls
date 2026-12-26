@@ -4,7 +4,7 @@ type Row = Record<string, unknown>;
 type MockError = { message: string; code?: string } | null;
 type MockResult = { data: unknown; error: MockError };
 
-const SEED_VERSION = "plsfix_demo_seeded_v6";
+const SEED_VERSION = "plsfix_demo_seeded_v8";
 
 function uuidv4() {
   if (typeof crypto !== "undefined" && crypto.randomUUID) {
@@ -157,6 +157,11 @@ function seed() {
     ].join("\n"),
   };
 
+  const projectOf: Record<number, string> = {
+    ...Object.fromEntries([0, 4, 10, 14].map((i) => [i, sid(1000)])),
+    ...Object.fromEntries([1, 6, 13].map((i) => [i, sid(1001)])),
+    ...Object.fromEntries([3, 7].map((i) => [i, sid(1002)])),
+  };
   const itemRows = issues.map(([title, status, priority, category, component, assignee, source, hours], i) => ({
     id: sid(100 + i),
     workspace_id: wsId,
@@ -179,9 +184,85 @@ function seed() {
     item_number: i + 1,
     sort_order: i + 1,
     archived_at: null,
+    project_id: projectOf[i] ?? null,
   }));
 
   setTable("items", itemRows);
+
+  const project = (n: number, row: Record<string, unknown>) => ({
+    id: sid(n),
+    workspace_id: wsId,
+    description: null,
+    lead_id: null,
+    start_date: null,
+    target_date: null,
+    created_by: DEMO_USER_ID,
+    created_at: ago(24 * 20),
+    updated_at: ago(6),
+    ...row,
+  });
+  setTable("projects", [
+    project(1000, {
+      name: "Auth hardening",
+      summary: "Sign-in works everywhere before launch",
+      description: "Every way into the product has to work on the first try.\n\n- [x] List the known problems\n- [ ] Fix reset links (DRA-1)\n- [ ] Fix Safari sessions (DRA-5)",
+      status: "in_progress",
+      lead_id: DEMO_USER_ID,
+      start_date: inDays(-10),
+      target_date: inDays(14),
+    }),
+    project(1001, {
+      name: "Billing accuracy",
+      summary: "Invoices and reports clients can trust",
+      status: "planned",
+      lead_id: ALEX_ID,
+      target_date: inDays(30),
+    }),
+    project(1002, { name: "Client portal refresh", summary: "Dark mode and exports", status: "backlog" }),
+  ]);
+  // Sam has no issues in this project, so they're only a contributor because they were added.
+  setTable("project_contributors", [{ project_id: sid(1001), user_id: SAM_ID, workspace_id: wsId, created_at: ago(24 * 9) }]);
+  setTable("initiatives", [
+    project(1010, {
+      name: "Launch to the public",
+      summary: "Open sign-ups with a product people can rely on",
+      description: "We're ready when a new client can sign up, get invited and pay **without our help**.",
+      status: "active",
+      owner_id: DEMO_USER_ID,
+      target_date: inDays(45),
+    }),
+  ]);
+  setTable("initiative_projects", [
+    { initiative_id: sid(1010), project_id: sid(1000), workspace_id: wsId, created_at: ago(24 * 10) },
+    { initiative_id: sid(1010), project_id: sid(1001), workspace_id: wsId, created_at: ago(24 * 10) },
+  ]);
+  setTable("initiative_items", [{ initiative_id: sid(1010), item_id: sid(105), workspace_id: wsId, created_at: ago(24 * 9) }]);
+  const document = (n: number, row: Record<string, unknown>) => ({
+    id: sid(n),
+    workspace_id: wsId,
+    project_id: null,
+    initiative_id: null,
+    version: 1,
+    created_by: DEMO_USER_ID,
+    updated_by: DEMO_USER_ID,
+    created_at: ago(24 * 9),
+    updated_at: ago(24 * 2),
+    ...row,
+  });
+  setTable("documents", [
+    document(1020, {
+      project_id: sid(1000),
+      title: "Session handling spec",
+      content: "## Problem\nSafari drops our session cookie after 10 minutes (DRA-5).\n\n## Plan\n1. Serve auth from our own domain\n2. Refresh sessions on the server\n\n## Open questions\n- [ ] @demo, do we sign everyone out when this ships?",
+      updated_by: ALEX_ID,
+    }),
+    document(1021, {
+      initiative_id: sid(1010),
+      title: "Launch plan",
+      content: "## Before launch\n- [ ] Auth hardening is done\n- [ ] Invoices match the usage report\n\n## Launch week\nInvite the waiting list in three batches.",
+    }),
+    document(1022, { title: "How we triage", content: "New issues get a priority and an owner **within one working day**." }),
+  ]);
 
   setTable("comments", [
     {
@@ -212,6 +293,21 @@ function seed() {
     { id: sid(651), workspace_id: wsId, item_id: sid(100), related_item_id: sid(104), type: "related", created_by: DEMO_USER_ID, created_at: ago(3) },
   ]);
   setTable("notifications", [
+    {
+      id: sid(704),
+      workspace_id: wsId,
+      user_id: DEMO_USER_ID,
+      actor_id: ALEX_ID,
+      item_id: null,
+      document_id: sid(1020),
+      comment_id: null,
+      type: "mentioned",
+      from_value: null,
+      to_value: null,
+      body: null,
+      read_at: null,
+      created_at: ago(1),
+    },
     {
       id: sid(700),
       workspace_id: wsId,
@@ -475,7 +571,7 @@ function seed() {
 }
 
 const TABLE_DEFAULTS: Record<string, Row> = {
-  items: { priority: 0, sort_order: 0, status: "New", parent_id: null, due_date: null, archived_at: null },
+  items: { priority: 0, sort_order: 0, status: "New", parent_id: null, due_date: null, archived_at: null, project_id: null },
   comments: { edited_at: null },
   notifications: { read_at: null, comment_id: null, from_value: null, to_value: null, body: null },
 };

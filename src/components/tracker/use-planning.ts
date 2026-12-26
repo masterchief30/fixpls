@@ -1,0 +1,452 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { createClient } from "@/lib/supabase/client";
+import type { DocumentInfo, Initiative, InitiativeItem, InitiativeProject, PlanningDocument, Project, ProjectContributor } from "@/lib/types";
+import { toast } from "./toaster";
+
+/** Projects, documents and initiatives (migration 0022), kept beside the issues in TrackerProvider. */
+
+const MIGRATION = "0022_projects_documents_initiatives.sql";
+/** Everything but the content, which can be long and is loaded when a document is opened. */
+export const DOCUMENT_COLUMNS =
+  "id, workspace_id, project_id, initiative_id, title, version, created_by, updated_by, created_at, updated_at";
+
+export type ProjectDraft = Pick<Project, "name" | "summary" | "status" | "lead_id" | "start_date" | "target_date">;
+export type ProjectPatch = Partial<ProjectDraft & Pick<Project, "description">>;
+export type InitiativeDraft = Pick<Initiative, "name" | "summary" | "status" | "owner_id" | "target_date">;
+export type InitiativePatch = Partial<InitiativeDraft & Pick<Initiative, "description">>;
+/** Where a document lives. Both null: in the workspace itself. */
+export type DocumentPlace = Pick<DocumentInfo, "project_id" | "initiative_id">;
+export type DocumentPatch = Partial<DocumentPlace & Pick<DocumentInfo, "title">>;
+export type DocumentBody = Pick<PlanningDocument, "content" | "version">;
+
+export interface PlanningInit {
+  initialProjects: Project[];
+  initialProjectContributors: ProjectContributor[];
+  initialInitiatives: Initiative[];
+  initialInitiativeProjects: InitiativeProject[];
+  initialInitiativeItems: InitiativeItem[];
+  initialDocuments: DocumentInfo[];
+}
+
+export interface PlanningData {
+  projects: Project[];
+  projectById: Map<string, Project>;
+  /** Added by hand; projectContributors() adds the people assigned to the project's issues. */
+  projectContributors: ProjectContributor[];
+  initiatives: Initiative[];
+  initiativeById: Map<string, Initiative>;
+  initiativeProjects: InitiativeProject[];
+  initiativeItems: InitiativeItem[];
+  documents: DocumentInfo[];
+  documentById: Map<string, DocumentInfo>;
+}
+
+export interface PlanningActions {
+  createProject: (draft: ProjectDraft) => Promise<Project | null>;
+  updateProject: (id: string, patch: ProjectPatch) => Promise<boolean>;
+  deleteProject: (id: string) => Promise<boolean>;
+  /** Adds people to a project by hand, or takes them off again. */
+  setProjectContributors: (projectId: string, userIds: string[], added: boolean) => Promise<boolean>;
+  createInitiative: (draft: InitiativeDraft) => Promise<Initiative | null>;
+  updateInitiative: (id: string, patch: InitiativePatch) => Promise<boolean>;
+  deleteInitiative: (id: string) => Promise<boolean>;
+  setInitiativeProject: (initiativeId: string, projectId: string, linked: boolean) => Promise<boolean>;
+  setInitiativeItem: (initiativeId: string, itemId: string, linked: boolean) => Promise<boolean>;
+  createDocument: (place: DocumentPlace) => Promise<DocumentInfo | null>;
+  updateDocument: (id: string, patch: DocumentPatch) => Promise<boolean>;
+  deleteDocument: (id: string) => Promise<boolean>;
+  loadDocument: (id: string) => Promise<DocumentBody | null>;
+  /** Saves over `version`. "conflict" means someone saved a newer one, and nothing was written. */
+  saveDocument: (id: string, content: string, version: number) => Promise<"saved" | "conflict" | "error">;
+}
+
+export function planningError(title: string, message: string | undefined) {
+  const missing = !!message && /(does not exist|could not find the|schema cache)/i.test(message);
+  toast.error(title, missing ? `Run supabase migration ${MIGRATION}, then try again.` : message);
+}
+
+function withRow<T extends { id: string }>(rows: T[], row: T) {
+  return rows.some((r) => r.id === row.id) ? rows.map((r) => (r.id === row.id ? row : r)) : [...rows, row];
+}
+
+export function usePlanning({
+  supabase,
+  workspaceId,
+  currentUserId,
+  init,
+  onProjectDeleted,
+  ensureProfiles,
+}: {
+  supabase: ReturnType<typeof createClient>;
+  workspaceId: string;
+  currentUserId: string;
+  init: PlanningInit;
+  onProjectDeleted: (id: string) => void;
+  ensureProfiles: (ids: string[]) => Promise<void>;
+}): { planning: PlanningData; planningActions: PlanningActions } {
+  const [projects, setProjects] = useState(init.initialProjects);
+  const [contributors, setContributors] = useState(init.initialProjectContributors);
+  const [initiatives, setInitiatives] = useState(init.initialInitiatives);
+  const [initiativeProjects, setInitiativeProjects] = useState(init.initialInitiativeProjects);
+  const [initiativeItems, setInitiativeItems] = useState(init.initialInitiativeItems);
+  const [documents, setDocuments] = useState(init.initialDocuments);
+
+  const refetchProjects = useCallback(async () => {
+    const { data, error } = await supabase.from("projects").select("*").eq("workspace_id", workspaceId);
+    if (error || !data) return;
+    setProjects(data as Project[]);
+    void ensureProfiles((data as Project[]).map((p) => p.lead_id ?? ""));
+  }, [supabase, workspaceId, ensureProfiles]);
+
+  const refetchContributors = useCallback(async () => {
+    const { data, error } = await supabase.from("project_contributors").select("*").eq("workspace_id", workspaceId);
+    if (error || !data) return;
+    setContributors(data as ProjectContributor[]);
+    void ensureProfiles((data as ProjectContributor[]).map((c) => c.user_id));
+  }, [supabase, workspaceId, ensureProfiles]);
+
+  const refetchInitiatives = useCallback(async () => {
+    const { data, error } = await supabase.from("initiatives").select("*").eq("workspace_id", workspaceId);
+    if (error || !data) return;
+    setInitiatives(data as Initiative[]);
+    void ensureProfiles((data as Initiative[]).map((i) => i.owner_id ?? ""));
+  }, [supabase, workspaceId, ensureProfiles]);
+
+  const refetchLinks = useCallback(async () => {
+    const [projectLinks, itemLinks] = await Promise.all([
+      supabase.from("initiative_projects").select("*").eq("workspace_id", workspaceId),
+      supabase.from("initiative_items").select("*").eq("workspace_id", workspaceId),
+    ]);
+    if (!projectLinks.error && projectLinks.data) setInitiativeProjects(projectLinks.data as InitiativeProject[]);
+    if (!itemLinks.error && itemLinks.data) setInitiativeItems(itemLinks.data as InitiativeItem[]);
+  }, [supabase, workspaceId]);
+
+  const refetchDocuments = useCallback(async () => {
+    const { data, error } = await supabase.from("documents").select(DOCUMENT_COLUMNS).eq("workspace_id", workspaceId);
+    if (error || !data) return;
+    const rows = data as unknown as DocumentInfo[];
+    setDocuments(rows);
+    void ensureProfiles(rows.flatMap((d) => [d.created_by ?? "", d.updated_by ?? ""]));
+  }, [supabase, workspaceId, ensureProfiles]);
+
+  // Its own channel, so a database without migration 0022 can't break the others.
+  useEffect(() => {
+    const filter = `workspace_id=eq.${workspaceId}`;
+    const watch = (table: string) => ({ event: "*" as const, schema: "public", table, filter });
+    const channel = supabase
+      .channel(`tracker-planning-${workspaceId}`)
+      .on("postgres_changes", watch("projects"), () => refetchProjects())
+      .on("postgres_changes", watch("project_contributors"), () => refetchContributors())
+      .on("postgres_changes", watch("initiatives"), () => refetchInitiatives())
+      .on("postgres_changes", watch("initiative_projects"), () => refetchLinks())
+      .on("postgres_changes", watch("initiative_items"), () => refetchLinks())
+      .on("postgres_changes", watch("documents"), () => refetchDocuments())
+      .subscribe();
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [supabase, workspaceId, refetchProjects, refetchContributors, refetchInitiatives, refetchLinks, refetchDocuments]);
+
+  const createProject = useCallback(
+    async (draft: ProjectDraft) => {
+      const { data, error } = await supabase
+        .from("projects")
+        .insert({ ...draft, description: null, workspace_id: workspaceId, created_by: currentUserId })
+        .select()
+        .single();
+      if (error || !data) {
+        planningError("Couldn't create project", error?.message);
+        return null;
+      }
+      setProjects((rows) => withRow(rows, data as Project));
+      return data as Project;
+    },
+    [supabase, workspaceId, currentUserId]
+  );
+
+  const updateProject = useCallback(
+    async (id: string, patch: ProjectPatch) => {
+      setProjects((rows) => rows.map((p) => (p.id === id ? { ...p, ...patch, updated_at: new Date().toISOString() } : p)));
+      const { data, error } = await supabase.from("projects").update(patch).eq("id", id).select("id");
+      if (error || !data?.length) {
+        planningError("Couldn't update project", error?.message ?? "It may have been deleted.");
+        await refetchProjects();
+        return false;
+      }
+      return true;
+    },
+    [supabase, refetchProjects]
+  );
+
+  const deleteProject = useCallback(
+    async (id: string) => {
+      const { data, error } = await supabase.from("projects").delete().eq("id", id).select("id");
+      if (error || !data?.length) {
+        planningError("Couldn't delete project", error?.message ?? "Only workspace admins can delete projects.");
+        return false;
+      }
+      // The database detaches issues and documents, and removes links; mirror that locally.
+      setProjects((rows) => rows.filter((p) => p.id !== id));
+      setContributors((rows) => rows.filter((c) => c.project_id !== id));
+      setInitiativeProjects((rows) => rows.filter((l) => l.project_id !== id));
+      setDocuments((rows) => rows.map((d) => (d.project_id === id ? { ...d, project_id: null } : d)));
+      onProjectDeleted(id);
+      return true;
+    },
+    [supabase, onProjectDeleted]
+  );
+
+  const setProjectContributors = useCallback(
+    async (projectId: string, userIds: string[], added: boolean) => {
+      if (userIds.length === 0) return true;
+      const rows = userIds.map((user_id) => ({ project_id: projectId, user_id, workspace_id: workspaceId }));
+      setContributors((previous) => [
+        ...previous.filter((c) => c.project_id !== projectId || !userIds.includes(c.user_id)),
+        ...(added ? rows.map((row) => ({ ...row, created_at: new Date().toISOString() })) : []),
+      ]);
+      const { error } = added
+        ? await supabase.from("project_contributors").insert(rows)
+        : await supabase.from("project_contributors").delete().eq("project_id", projectId).in("user_id", userIds);
+      if (error && !/duplicate key/i.test(error.message)) {
+        planningError("Couldn't change contributors", error.message);
+        await refetchContributors();
+        return false;
+      }
+      return true;
+    },
+    [supabase, workspaceId, refetchContributors]
+  );
+
+  const createInitiative = useCallback(
+    async (draft: InitiativeDraft) => {
+      const { data, error } = await supabase
+        .from("initiatives")
+        .insert({ ...draft, description: null, workspace_id: workspaceId, created_by: currentUserId })
+        .select()
+        .single();
+      if (error || !data) {
+        planningError("Couldn't create initiative", error?.message);
+        return null;
+      }
+      setInitiatives((rows) => withRow(rows, data as Initiative));
+      return data as Initiative;
+    },
+    [supabase, workspaceId, currentUserId]
+  );
+
+  const updateInitiative = useCallback(
+    async (id: string, patch: InitiativePatch) => {
+      setInitiatives((rows) => rows.map((i) => (i.id === id ? { ...i, ...patch, updated_at: new Date().toISOString() } : i)));
+      const { data, error } = await supabase.from("initiatives").update(patch).eq("id", id).select("id");
+      if (error || !data?.length) {
+        planningError("Couldn't update initiative", error?.message ?? "It may have been deleted.");
+        await refetchInitiatives();
+        return false;
+      }
+      return true;
+    },
+    [supabase, refetchInitiatives]
+  );
+
+  const deleteInitiative = useCallback(
+    async (id: string) => {
+      const { data, error } = await supabase.from("initiatives").delete().eq("id", id).select("id");
+      if (error || !data?.length) {
+        planningError("Couldn't delete initiative", error?.message ?? "Only workspace admins can delete initiatives.");
+        return false;
+      }
+      setInitiatives((rows) => rows.filter((i) => i.id !== id));
+      setInitiativeProjects((rows) => rows.filter((l) => l.initiative_id !== id));
+      setInitiativeItems((rows) => rows.filter((l) => l.initiative_id !== id));
+      setDocuments((rows) => rows.map((d) => (d.initiative_id === id ? { ...d, initiative_id: null } : d)));
+      return true;
+    },
+    [supabase]
+  );
+
+  const setInitiativeProject = useCallback(
+    async (initiativeId: string, projectId: string, linked: boolean) => {
+      const same = (l: InitiativeProject) => l.initiative_id === initiativeId && l.project_id === projectId;
+      const row = { initiative_id: initiativeId, project_id: projectId, workspace_id: workspaceId };
+      setInitiativeProjects((rows) => [
+        ...rows.filter((l) => !same(l)),
+        ...(linked ? [{ ...row, created_at: new Date().toISOString() }] : []),
+      ]);
+      const { error } = linked
+        ? await supabase.from("initiative_projects").insert(row)
+        : await supabase.from("initiative_projects").delete().eq("initiative_id", initiativeId).eq("project_id", projectId);
+      if (error && !/duplicate key/i.test(error.message)) {
+        planningError(linked ? "Couldn't link project" : "Couldn't unlink project", error.message);
+        await refetchLinks();
+        return false;
+      }
+      return true;
+    },
+    [supabase, workspaceId, refetchLinks]
+  );
+
+  const setInitiativeItem = useCallback(
+    async (initiativeId: string, itemId: string, linked: boolean) => {
+      const same = (l: InitiativeItem) => l.initiative_id === initiativeId && l.item_id === itemId;
+      const row = { initiative_id: initiativeId, item_id: itemId, workspace_id: workspaceId };
+      setInitiativeItems((rows) => [
+        ...rows.filter((l) => !same(l)),
+        ...(linked ? [{ ...row, created_at: new Date().toISOString() }] : []),
+      ]);
+      const { error } = linked
+        ? await supabase.from("initiative_items").insert(row)
+        : await supabase.from("initiative_items").delete().eq("initiative_id", initiativeId).eq("item_id", itemId);
+      if (error && !/duplicate key/i.test(error.message)) {
+        planningError(linked ? "Couldn't link issue" : "Couldn't unlink issue", error.message);
+        await refetchLinks();
+        return false;
+      }
+      return true;
+    },
+    [supabase, workspaceId, refetchLinks]
+  );
+
+  const createDocument = useCallback(
+    async (place: DocumentPlace) => {
+      const { data, error } = await supabase
+        .from("documents")
+        .insert({
+          ...place,
+          title: "Untitled",
+          content: "",
+          version: 1,
+          workspace_id: workspaceId,
+          created_by: currentUserId,
+          updated_by: currentUserId,
+        })
+        .select(DOCUMENT_COLUMNS)
+        .single();
+      if (error || !data) {
+        planningError("Couldn't create document", error?.message);
+        return null;
+      }
+      const created = data as unknown as DocumentInfo;
+      setDocuments((rows) => withRow(rows, created));
+      return created;
+    },
+    [supabase, workspaceId, currentUserId]
+  );
+
+  const updateDocument = useCallback(
+    async (id: string, patch: DocumentPatch) => {
+      const next = { ...patch, updated_by: currentUserId };
+      setDocuments((rows) => rows.map((d) => (d.id === id ? { ...d, ...next, updated_at: new Date().toISOString() } : d)));
+      const { data, error } = await supabase.from("documents").update(next).eq("id", id).select("id");
+      if (error || !data?.length) {
+        planningError("Couldn't update document", error?.message ?? "It may have been deleted.");
+        await refetchDocuments();
+        return false;
+      }
+      return true;
+    },
+    [supabase, currentUserId, refetchDocuments]
+  );
+
+  const deleteDocument = useCallback(
+    async (id: string) => {
+      const { data, error } = await supabase.from("documents").delete().eq("id", id).select("id");
+      if (error || !data?.length) {
+        planningError(
+          "Couldn't delete document",
+          error?.message ?? "Only its creator or a workspace admin can delete a document."
+        );
+        return false;
+      }
+      setDocuments((rows) => rows.filter((d) => d.id !== id));
+      return true;
+    },
+    [supabase]
+  );
+
+  const loadDocument = useCallback(
+    async (id: string) => {
+      const { data, error } = await supabase.from("documents").select("content, version").eq("id", id).maybeSingle();
+      if (error) planningError("Couldn't load document", error.message);
+      return data ? (data as DocumentBody) : null;
+    },
+    [supabase]
+  );
+
+  const saveDocument = useCallback(
+    async (id: string, content: string, version: number) => {
+      const next = { content, version: version + 1, updated_by: currentUserId };
+      const { data, error } = await supabase
+        .from("documents")
+        .update(next)
+        .eq("id", id)
+        .eq("version", version)
+        .select(DOCUMENT_COLUMNS);
+      if (error) {
+        planningError("Couldn't save document", error.message);
+        return "error" as const;
+      }
+      const saved = (data as unknown as DocumentInfo[] | null)?.[0];
+      if (!saved) {
+        void refetchDocuments();
+        return "conflict" as const;
+      }
+      setDocuments((rows) => withRow(rows, saved));
+      return "saved" as const;
+    },
+    [supabase, currentUserId, refetchDocuments]
+  );
+
+  const planning = useMemo<PlanningData>(
+    () => ({
+      projects,
+      projectById: new Map(projects.map((p) => [p.id, p])),
+      initiatives,
+      initiativeById: new Map(initiatives.map((i) => [i.id, i])),
+      initiativeProjects,
+      initiativeItems,
+      projectContributors: contributors,
+      documents,
+      documentById: new Map(documents.map((d) => [d.id, d])),
+    }),
+    [projects, contributors, initiatives, initiativeProjects, initiativeItems, documents]
+  );
+
+  const planningActions = useMemo<PlanningActions>(
+    () => ({
+      createProject,
+      updateProject,
+      deleteProject,
+      setProjectContributors,
+      createInitiative,
+      updateInitiative,
+      deleteInitiative,
+      setInitiativeProject,
+      setInitiativeItem,
+      createDocument,
+      updateDocument,
+      deleteDocument,
+      loadDocument,
+      saveDocument,
+    }),
+    [
+      createProject,
+      updateProject,
+      deleteProject,
+      setProjectContributors,
+      createInitiative,
+      updateInitiative,
+      deleteInitiative,
+      setInitiativeProject,
+      setInitiativeItem,
+      createDocument,
+      updateDocument,
+      deleteDocument,
+      loadDocument,
+      saveDocument,
+    ]
+  );
+
+  return { planning, planningActions };
+}

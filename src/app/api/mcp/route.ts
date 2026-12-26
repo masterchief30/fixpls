@@ -13,8 +13,10 @@ const DEFAULT_PROTOCOL_VERSION = "2025-06-18";
 const INSTRUCTIONS = [
   "plsfix is an issue tracker. Use it for bugs, tasks, specs and plans that shouldn't live in a repository.",
   "Issues have keys like NET-12: the workspace's key and a number. Pass a key wherever a tool takes an issue.",
-  "Descriptions and comments are Markdown. Keep a spec or plan in an issue's description, give it a label such as Spec or Plan, and track its steps as sub-issues (create_issue with `parent`).",
-  "Call get_workspace to learn a workspace's statuses, labels and members before filtering or writing with them.",
+  "Descriptions, comments and documents are Markdown.",
+  "Plan in projects: a project groups issues towards an outcome (create_issue or update_issue with `project`), and its plans and specs are documents (create_document). An initiative tracks a company goal across projects and issues. These go by name, id or link.",
+  "Break an issue into steps with sub-issues (create_issue with `parent`).",
+  "Call get_workspace to learn a workspace's statuses, labels, projects and members before filtering or writing with them.",
   "Everything you do is recorded as the person who created the API token.",
 ].join("\n");
 

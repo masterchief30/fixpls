@@ -10,6 +10,7 @@ import { dueTone } from "./due-date";
 import { Avatar, Kbd, LabelDot, PriorityIcon, StatusIcon, UnassignedIcon } from "./icons";
 import { MarkdownField, type MarkdownFieldControls } from "./markdown-field";
 import { PickerProvider, usePicker } from "./picker";
+import { ProjectIcon, ProjectStatusIcon } from "./planning-icons";
 import { pickerSettings, propertyPatch, propertyValue, type PropertyKind } from "./properties";
 import { toast } from "./toaster";
 import { useTracker, useTrackerActions, type IssueDraft, type TrackerData } from "./tracker-provider";
@@ -18,7 +19,7 @@ import { useModKey } from "./use-mod-key";
 export type DraftPreset = Partial<
   Pick<
     IssueDraft,
-    "status" | "priority" | "assignee_id" | "category_id" | "component_id" | "owner_company_id" | "parent_id" | "due_date"
+    "status" | "priority" | "assignee_id" | "category_id" | "component_id" | "owner_company_id" | "parent_id" | "due_date" | "project_id"
   >
 > & { templateId?: string };
 
@@ -74,6 +75,7 @@ function blankDraft(data: TrackerData, preset: DraftPreset): IssueDraft {
     reporter_source: "Internal",
     parent_id: preset.parent_id ?? null,
     due_date: preset.due_date ?? null,
+    project_id: preset.project_id ?? null,
   };
 }
 
@@ -172,6 +174,7 @@ function CreateIssueForm({
   const category = draft.category_id ? data.categoryById.get(draft.category_id) : undefined;
   const component = draft.component_id ? data.componentById.get(draft.component_id) : undefined;
   const owner = draft.owner_company_id ? data.companyById.get(draft.owner_company_id) : undefined;
+  const project = draft.project_id ? data.projectById.get(draft.project_id) : undefined;
   const parent = draft.parent_id ? data.itemById.get(draft.parent_id) : undefined;
   const assigneeName = draft.assignee_id ? data.personLabel(draft.assignee_id) : null;
 
@@ -267,6 +270,10 @@ function CreateIssueForm({
         <Chip onClick={(el) => pick("component", el)}>
           <Box className="size-3.5" />
           {component?.name ?? "Component"}
+        </Chip>
+        <Chip onClick={(el) => pick("project", el)}>
+          {project ? <ProjectStatusIcon status={project.status} /> : <ProjectIcon />}
+          {project ? <span className="truncate">{project.name}</span> : "Project"}
         </Chip>
         <Chip onClick={(el) => pick("owner", el)}>
           <Building2 className="size-3.5" />

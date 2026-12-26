@@ -1,5 +1,7 @@
 import { Database } from "./database.types";
 
+export type { InitiativeStatus, ProjectStatus } from "./database.types";
+
 export type Profile = Database["public"]["Tables"]["profiles"]["Row"];
 export type Workspace = Database["public"]["Tables"]["workspaces"]["Row"];
 export type WorkspaceMember = Database["public"]["Tables"]["workspace_members"]["Row"];
@@ -25,6 +27,14 @@ export type Attachment = Database["public"]["Tables"]["attachments"]["Row"];
 export type GithubIntegration = Database["public"]["Tables"]["github_integrations"]["Row"];
 export type PullRequest = Database["public"]["Tables"]["pull_requests"]["Row"];
 export type ApiToken = Database["public"]["Tables"]["api_tokens"]["Row"];
+export type Project = Database["public"]["Tables"]["projects"]["Row"];
+export type ProjectContributor = Database["public"]["Tables"]["project_contributors"]["Row"];
+export type Initiative = Database["public"]["Tables"]["initiatives"]["Row"];
+export type InitiativeProject = Database["public"]["Tables"]["initiative_projects"]["Row"];
+export type InitiativeItem = Database["public"]["Tables"]["initiative_items"]["Row"];
+export type PlanningDocument = Database["public"]["Tables"]["documents"]["Row"];
+/** A document as it's listed; its content is loaded when it's opened. */
+export type DocumentInfo = Omit<PlanningDocument, "content">;
 
 export type ItemStatus = Item["status"];
 

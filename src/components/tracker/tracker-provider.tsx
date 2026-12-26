@@ -34,6 +34,7 @@ import {
   type RelationKind,
 } from "@/lib/tracker";
 import { toast } from "./toaster";
+import { usePlanning, type PlanningActions, type PlanningData, type PlanningInit } from "./use-planning";
 
 export type Member = WorkspaceMember & { profile: Profile | null };
 export type IssuePatch = Partial<
@@ -54,6 +55,7 @@ export type IssuePatch = Partial<
     | "parent_id"
     | "due_date"
     | "archived_at"
+    | "project_id"
   >
 >;
 
@@ -92,6 +94,7 @@ export interface IssueDraft {
   reporter_source: string | null;
   parent_id: string | null;
   due_date: string | null;
+  project_id: string | null;
 }
 
 export interface WorkspaceSummary {
@@ -99,7 +102,7 @@ export interface WorkspaceSummary {
   name: string;
 }
 
-export interface TrackerInit {
+export interface TrackerInit extends PlanningInit {
   workspace: WorkspaceSummary;
   workspaces: WorkspaceSummary[];
   currentUser: { id: string; email: string | null };
@@ -120,7 +123,7 @@ export interface TrackerInit {
   initialPullRequests: PullRequest[];
 }
 
-export interface TrackerData {
+export interface TrackerData extends PlanningData {
   workspace: WorkspaceSummary;
   workspaces: WorkspaceSummary[];
   prefix: string;
@@ -162,7 +165,7 @@ export interface IssueUpdate {
   patch: IssuePatch;
 }
 
-export interface TrackerActions {
+export interface TrackerActions extends PlanningActions {
   updateIssue: (id: string, patch: IssuePatch) => Promise<boolean>;
   updateIssues: (updates: IssueUpdate[]) => Promise<boolean>;
   createIssue: (draft: IssueDraft) => Promise<Item | null>;
@@ -216,6 +219,7 @@ const COLUMN_MIGRATIONS = [
   { column: "parent_id", label: "Sub-issues aren't", migration: "0016_sub_issues_and_due_dates.sql" },
   { column: "due_date", label: "Due dates aren't", migration: "0016_sub_issues_and_due_dates.sql" },
   { column: "archived_at", label: "Archiving isn't", migration: "0017_inbox_relations_attachments.sql" },
+  { column: "project_id", label: "Projects aren't", migration: "0022_projects_documents_initiatives.sql" },
 ];
 
 /** The migration a failed write needs, when the error is about a column that doesn't exist yet. */
@@ -326,15 +330,56 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
     return map;
   }, [relations, itemById]);
 
+  const visibleFavorites = useMemo(() => favoriteIds.filter((id) => itemById.has(id)), [favoriteIds, itemById]);
+
+  const profilesRef = useRef(profilesById);
+  useEffect(() => {
+    profilesRef.current = profilesById;
+  }, [profilesById]);
+  const ensureProfiles = useCallback(
+    async (ids: string[]) => {
+      const missing = Array.from(new Set(ids.filter((id) => id && !profilesRef.current.has(id))));
+      if (missing.length === 0) return;
+      const { data: rows } = await supabase.from("profiles").select("*").in("id", missing);
+      if (rows?.length) {
+        setExtraProfiles((previous) => [
+          ...previous.filter((p) => !rows.some((r: Profile) => r.id === p.id)),
+          ...(rows as Profile[]),
+        ]);
+      }
+    },
+    [supabase]
+  );
+
+  const detachProject = useCallback((projectId: string) => {
+    setItems((previous) => previous.map((item) => (item.project_id === projectId ? { ...item, project_id: null } : item)));
+  }, []);
+  const { planning, planningActions } = usePlanning({
+    supabase,
+    workspaceId,
+    currentUserId,
+    init,
+    onProjectDeleted: detachProject,
+    ensureProfiles,
+  });
+
+  const { projectById, initiativeById, documentById } = planning;
   const visibleNotifications = useMemo(
-    () => notifications.filter((n) => itemById.has(n.item_id)),
-    [notifications, itemById]
+    () =>
+      notifications.filter(
+        (n) =>
+          (n.item_id && itemById.has(n.item_id)) ||
+          (n.document_id && documentById.has(n.document_id)) ||
+          (n.project_id && projectById.has(n.project_id)) ||
+          (n.initiative_id && initiativeById.has(n.initiative_id))
+      ),
+    [notifications, itemById, documentById, projectById, initiativeById]
   );
   const unreadCount = useMemo(() => visibleNotifications.filter((n) => !n.read_at).length, [visibleNotifications]);
-  const visibleFavorites = useMemo(() => favoriteIds.filter((id) => itemById.has(id)), [favoriteIds, itemById]);
 
   const data: TrackerData = useMemo(
     () => ({
+      ...planning,
       workspace: init.workspace,
       workspaces: init.workspaces,
       prefix: workspacePrefix(init.workspace.name),
@@ -365,6 +410,7 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
       pullRequestsByItem,
     }),
     [
+      planning,
       activityVersion,
       relationsByItem,
       visibleNotifications,
@@ -403,21 +449,6 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
   // Optimistic patches survive refetches that started before the server confirmed them.
   const pending = useRef(new Map<string, { patch: IssuePatch; settledAt: number | null }>());
   const clock = useRef(0);
-
-  const ensureProfiles = useCallback(
-    async (ids: string[]) => {
-      const missing = Array.from(new Set(ids.filter((id) => id && !dataRef.current.profilesById.has(id))));
-      if (missing.length === 0) return;
-      const { data: rows } = await supabase.from("profiles").select("*").in("id", missing);
-      if (rows?.length) {
-        setExtraProfiles((previous) => [
-          ...previous.filter((p) => !rows.some((r: Profile) => r.id === p.id)),
-          ...(rows as Profile[]),
-        ]);
-      }
-    },
-    [supabase]
-  );
 
   const refetchItems = useCallback(async () => {
     const startedAt = ++clock.current;
@@ -581,6 +612,10 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
       };
       changes.push(["parent_change", key(before.parent_id), key(patch.parent_id)]);
     }
+    if (changed("project_id")) {
+      const name = (id: string | null | undefined) => (id ? d.projectById.get(id)?.name ?? null : null);
+      changes.push(["project_change", name(before.project_id), name(patch.project_id)]);
+    }
     if (changed("due_date")) changes.push(["due_date_change", before.due_date ?? null, patch.due_date ?? null]);
     if (changed("archived_at")) {
       changes.push(["archive_change", before.archived_at ? "archived" : null, patch.archived_at ? "archived" : null]);
@@ -696,18 +731,19 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
         created_by: init.currentUser.id,
       };
 
-      // Optional columns are only sent when set, so creating keeps working before migrations 0015/0016.
-      const optional: Partial<Pick<Item, "priority" | "parent_id" | "due_date">> = {};
+      // Optional columns are only sent when set, so creating keeps working before migrations 0015, 0016 and 0022.
+      const optional: Partial<Pick<Item, "priority" | "parent_id" | "due_date" | "project_id">> = {};
       if (draft.priority) optional.priority = draft.priority;
       if (draft.parent_id) optional.parent_id = draft.parent_id;
       if (draft.due_date) optional.due_date = draft.due_date;
+      if (draft.project_id) optional.project_id = draft.project_id;
 
       let result = await supabase
         .from("items")
         .insert({ ...base, ...optional })
         .select()
         .single();
-      for (let attempt = 0; attempt < 3 && result.error; attempt++) {
+      for (let attempt = 0; attempt < 4 && result.error; attempt++) {
         const missing = missingMigration(result.error.message);
         if (!missing || !(missing.column in optional)) break;
         delete optional[missing.column as keyof typeof optional];
@@ -1271,6 +1307,7 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
 
   const actions: TrackerActions = useMemo(
     () => ({
+      ...planningActions,
       updateIssue,
       updateIssues,
       createIssue,
@@ -1300,6 +1337,7 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
       refetchMembers,
     }),
     [
+      planningActions,
       updateIssue,
       updateIssues,
       createIssue,

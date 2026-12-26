@@ -22,36 +22,66 @@ Usage
   fixpls link <issue> <relation> <other>          relation: blocks, blocked_by, related, duplicate_of
   fixpls unlink <issue> <other>                   Remove the relations between two issues
   fixpls label <name> [--color <hex>]             Add a label to a workspace (admins)
+
+  fixpls projects                                 List projects (unfinished ones by default)
+  fixpls project <name>                           A project with its overview, documents and issues
+  fixpls create-project <name>                    Create a project
+  fixpls update-project <name>                    Change a project
+  fixpls docs [text]                              List or search documents
+  fixpls doc <title>                              A document's text
+  fixpls create-doc <title>                       Write a document
+  fixpls update-doc <title>                       Rename, move or rewrite a document
+  fixpls initiatives                              List initiatives (unfinished ones by default)
+  fixpls initiative <name>                        An initiative with its projects and issues
+  fixpls create-initiative <name>                 Create an initiative
+  fixpls update-initiative <name>                 Change an initiative, or what it links
+
   fixpls tools                                    The tools the server offers
   fixpls call <tool> [json]                       Call a tool with JSON arguments
 
 Options
   -w, --workspace <name>     Workspace name or key. Only needed when you belong to several.
       --json                 Print the server's JSON instead of text
-  -d, --description <text>   Description, in Markdown (create, update)
-  -f, --file <path>          Read the description or comment from a file; "-" reads standard input
+  -d, --description <text>   Description, or a document's text, in Markdown (create, update)
+  -f, --file <path>          Read that text, or a comment, from a file; "-" reads standard input
   -s, --status <name>        Status (create, update); repeat it to filter by several (list)
   -p, --priority <level>     urgent, high, medium, low or none
   -a, --assignee <who>       "me", an email or a name; "none" for unassigned
   -l, --label <name>         Label; "none" for no label
+      --project <name>       Project of an issue or document; "none" to take it out
       --parent <issue>       Parent issue; "none" to detach
       --due <date>           Due date as YYYY-MM-DD; "none" to clear
-      --title <text>         New title (update)
+      --title <text>         New title or name (update)
       --archive, --restore   Archive or restore an issue (update)
-      --state <state>        open, done or all (list)
+      --state <state>        open, done or all (list, projects, initiatives)
       --archived             List archived issues (list)
       --sort <order>         updated, created, number or due (list)
       --limit <n>            How many issues to list (default 50)
       --no-comments          Leave comments out (show)
 
-An issue is a key like NET-12. Create a token in plsfix under "API & agents" in the sidebar.
+Planning options
+      --summary <text>       One line about a project or initiative, shown in lists
+      --lead <who>           A project's lead
+      --add-contributor <who>, --remove-contributor <who>
+                             Contributors of a project, besides the people assigned to its issues; repeat for several
+      --owner <who>          An initiative's owner
+      --start <date>         A project's start date
+      --target <date>        Target date of a project or initiative
+      --initiative <name>    Initiative of a document; "none" to take it out
+      --version <n>          The version a document's new text is based on (update-doc)
+      --add-project <name>, --remove-project <name>, --add-issue <issue>, --remove-issue <issue>
+                             What an initiative links; repeat them for several
+
+Projects are backlog, planned, in_progress, paused, completed or canceled; initiatives are planned, active or completed.
+An issue is a key like NET-12. Projects, documents and initiatives go by name, id or link. Create a token in plsfix under "API & agents" in the sidebar.
 FIXPLS_URL and FIXPLS_TOKEN override the saved login.
 
 Examples
   fixpls list --assignee me
   fixpls create "Spec: CSV export" --label Spec --file spec.md
   fixpls update NET-12 --status "In progress" --assignee me
-  git diff | fixpls comment NET-12 --file -`;
+  git diff | fixpls comment NET-12 --file -
+  fixpls create-doc "Launch plan" --project "Billing" --file plan.md`;
 
 const CONFIG_PATH = join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "fixpls", "config.json");
 
@@ -140,6 +170,7 @@ function printIssues(result) {
       issue.assignee && `@${name(issue.assignee)}`,
       issue.label && `[${issue.label}]`,
       issue.due_date && `due ${issue.due_date}`,
+      issue.project && `project ${issue.project}`,
       issue.parent && `in ${issue.parent}`,
     ].filter(Boolean);
     const cells = ["key", "status", "priority"].map((field, i) => pad(issue[field] ?? "", widths[i]));
@@ -157,6 +188,7 @@ function printIssue(issue) {
   line("Assignee", issue.assignee);
   line("Label", issue.label);
   line("Component", issue.component);
+  line("Project", issue.project);
   line("Due", issue.due_date);
   line("Parent", issue.parent && `${issue.parent.key}  ${issue.parent.title}`);
   line("Created", `${issue.created_at?.slice(0, 10)} by ${name(issue.created_by) || "someone"}`);
@@ -181,10 +213,75 @@ function printWorkspace(ws) {
   console.log(`Statuses    ${ws.statuses.map((status) => status.name).join(", ")}`);
   console.log(`Labels      ${ws.labels.join(", ") || "none"}`);
   if (ws.components.length) console.log(`Components  ${ws.components.join(", ")}`);
+  if (ws.projects?.length) console.log(`Projects    ${ws.projects.join(", ")}`);
   console.log("Members");
   for (const member of ws.members) {
     console.log(`  ${[member.name, `<${member.email}>`, member.role, member.you && "(you)"].filter(Boolean).join(" ")}`);
   }
+}
+
+function progressText(progress) {
+  return `${progress.done}/${progress.total}`;
+}
+
+/** Projects or initiatives, one a line. */
+function printPlans(rows, none) {
+  if (rows.length === 0) return console.log(none);
+  const widths = [Math.max(...rows.map((row) => row.status.length)), Math.max(...rows.map((row) => progressText(row.progress).length))];
+  for (const row of rows) {
+    const person = row.lead ?? row.owner;
+    const extras = [person && `@${name(person)}`, row.target_date && `target ${row.target_date}`].filter(Boolean);
+    const cells = [pad(row.status, widths[0]), pad(progressText(row.progress), widths[1]), row.name];
+    console.log([...cells, ...(extras.length ? [`(${extras.join(", ")})`] : [])].join("  "));
+  }
+}
+
+/** A project or an initiative in full. */
+function printPlan(plan) {
+  console.log(plan.name);
+  if (plan.summary) console.log(plan.summary);
+  const line = (label, value) => value && console.log(`${pad(label, 14)}${value}`);
+  line("Status", plan.status);
+  line("Progress", `${progressText(plan.progress)} issues done`);
+  line("Lead", plan.lead);
+  line("Contributors", plan.contributors?.map((person) => name(person.member)).join(", "));
+  line("Owner", plan.owner);
+  line("Start", plan.start_date);
+  line("Target", plan.target_date);
+  line("Initiatives", plan.initiatives?.join(", "));
+  line("Link", plan.url);
+  if (plan.description) console.log(`\n${plan.description}`);
+  if (plan.documents?.length) {
+    console.log("\nDocuments");
+    for (const doc of plan.documents) console.log(`  ${doc.title}`);
+  }
+  if (plan.projects?.length) {
+    console.log("\nProjects");
+    for (const project of plan.projects) console.log(`  ${project.status}  ${progressText(project.progress)}  ${project.name}`);
+  }
+  if (plan.issues?.length) {
+    console.log("\nIssues");
+    for (const issue of plan.issues) console.log(`  ${issue.key}  ${issue.status}  ${issue.title}`);
+    if (plan.issues_not_shown) console.log(`  and ${plan.issues_not_shown} more`);
+  }
+}
+
+function printDocuments(result) {
+  if (result.documents.length === 0) return console.log("No documents.");
+  for (const doc of result.documents) {
+    const place = doc.project ?? doc.initiative;
+    console.log(`${doc.updated_at.slice(0, 10)}  ${doc.title}${place ? `  (${place})` : ""}`);
+  }
+  const shown = result.offset + result.documents.length;
+  if (result.total > shown) console.log(`\n${shown} of ${result.total}. Pass --limit for more.`);
+}
+
+function printDocument(doc) {
+  console.log(doc.title);
+  const place = doc.project ? `project ${doc.project}` : doc.initiative ? `initiative ${doc.initiative}` : null;
+  console.log([place, `version ${doc.version}`, `edited ${doc.updated_at.slice(0, 10)} by ${name(doc.updated_by) || "someone"}`].filter(Boolean).join(", "));
+  console.log(doc.url);
+  if (doc.content) console.log(`\n${doc.content}`);
 }
 
 // ---------------------------------------------------------------------------
@@ -229,10 +326,34 @@ function issueFields(options) {
     priority: options.priority,
     assignee: options.assignee,
     label: options.label,
+    project: options.project,
     parent: options.parent,
     due_date: options.due,
   };
+  return given(fields);
+}
+
+function given(fields) {
   return Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined));
+}
+
+/** The options create-project, update-project, create-initiative and update-initiative take. */
+function planFields(options) {
+  return given({
+    summary: options.summary,
+    description: bodyText(options, options.description),
+    status: options.status?.[0],
+    lead: options.lead,
+    add_contributors: options["add-contributor"],
+    remove_contributors: options["remove-contributor"],
+    owner: options.owner,
+    start_date: options.start,
+    target_date: options.target,
+    add_projects: options["add-project"],
+    remove_projects: options["remove-project"],
+    add_issues: options["add-issue"],
+    remove_issues: options["remove-issue"],
+  });
 }
 
 async function main() {
@@ -250,7 +371,21 @@ async function main() {
         priority: { type: "string", short: "p" },
         assignee: { type: "string", short: "a" },
         label: { type: "string", short: "l" },
+        project: { type: "string" },
         parent: { type: "string" },
+        summary: { type: "string" },
+        lead: { type: "string" },
+        "add-contributor": { type: "string", multiple: true },
+        "remove-contributor": { type: "string", multiple: true },
+        owner: { type: "string" },
+        start: { type: "string" },
+        target: { type: "string" },
+        initiative: { type: "string" },
+        version: { type: "string" },
+        "add-project": { type: "string", multiple: true },
+        "remove-project": { type: "string", multiple: true },
+        "add-issue": { type: "string", multiple: true },
+        "remove-issue": { type: "string", multiple: true },
         due: { type: "string" },
         title: { type: "string" },
         archive: { type: "boolean" },
@@ -342,10 +477,58 @@ async function main() {
       if (options.color) args.color = options.color;
       return out(await call(creds, "create_label", args), (r) => console.log(`${r.created ? "Added" : "Already there:"} ${r.label}`));
     }
+    case "projects":
+    case "initiatives": {
+      const args = { ...workspace, ...given({ state: options.state, status: options.status?.[0] }) };
+      return out(await call(creds, `list_${command}`, args), (r) => printPlans(r[command], `No ${command}.`));
+    }
+    case "project":
+    case "initiative": {
+      const args = { ...workspace, [command]: need(rest.length ? rest.join(" ") : undefined, "a name") };
+      return out(await call(creds, `get_${command}`, args), printPlan);
+    }
+    case "create-project":
+    case "create-initiative": {
+      const args = { ...workspace, ...planFields(options), name: need(rest.length ? rest.join(" ") : options.title, "a name") };
+      return out(await call(creds, command.replace("-", "_"), args), (plan) => console.log(`Created ${plan.name}\n${plan.url}`));
+    }
+    case "update-project":
+    case "update-initiative": {
+      const kind = command.slice("update-".length);
+      const args = { ...workspace, ...planFields(options), [kind]: need(rest.length ? rest.join(" ") : undefined, "a name") };
+      if (options.title) args.name = options.title;
+      return out(await call(creds, `update_${kind}`, args), printPlan);
+    }
+    case "docs": {
+      const args = { ...workspace, ...given({ project: options.project, initiative: options.initiative }) };
+      if (rest.length) args.query = rest.join(" ");
+      if (options.limit) args.limit = Number(options.limit);
+      return out(await call(creds, "list_documents", args), printDocuments);
+    }
+    case "doc": {
+      const args = { ...workspace, document: need(rest.length ? rest.join(" ") : undefined, "a title") };
+      return out(await call(creds, "get_document", args), printDocument);
+    }
+    case "create-doc": {
+      const fields = given({ project: options.project, initiative: options.initiative, content: bodyText(options, options.description) });
+      const args = { ...workspace, ...fields, title: need(rest.length ? rest.join(" ") : options.title, "a title") };
+      return out(await call(creds, "create_document", args), (doc) => console.log(`Created ${doc.title}\n${doc.url}`));
+    }
+    case "update-doc": {
+      const content = bodyText(options, options.description);
+      if (content !== undefined && !options.version) fail('new text needs --version <n>, the version "fixpls doc" shows');
+      const args = {
+        ...workspace,
+        ...given({ title: options.title, project: options.project, initiative: options.initiative, content }),
+        ...(content !== undefined ? { version: Number(options.version) } : {}),
+        document: need(rest.length ? rest.join(" ") : undefined, "a title"),
+      };
+      return out(await call(creds, "update_document", args), (doc) => console.log(`Saved ${doc.title} (version ${doc.version})\n${doc.url}`));
+    }
     case "tools": {
       const { tools } = await rpc(creds, "tools/list", {});
       if (options.json) return console.log(JSON.stringify(tools, null, 2));
-      for (const tool of tools) console.log(`${pad(tool.name, 16)} ${tool.description}`);
+      for (const tool of tools) console.log(`${pad(tool.name, 18)} ${tool.description}`);
       return;
     }
     case "call": {

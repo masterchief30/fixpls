@@ -12,6 +12,7 @@ import {
   type StatusType,
   type ViewState,
 } from "@/lib/tracker";
+import { isClosedProject, sortProjects } from "@/lib/planning";
 import type { IssuePatch, IssueUpdate, TrackerData } from "./tracker-provider";
 
 export interface IssueGroup {
@@ -58,6 +59,7 @@ export function filterIssues(items: Item[], view: ViewState, data: TrackerData, 
     if (!inList(filters.assignee, item.assignee_id)) return false;
     if (!inList(filters.label, item.category_id)) return false;
     if (!inList(filters.component, item.component_id)) return false;
+    if (!inList(filters.project, item.project_id)) return false;
     if (!inList(filters.owner, item.owner_company_id)) return false;
     if (filters.due.length && !filters.due.some((bucket) => matchesDueFilter(item, bucket))) return false;
     // Search still finds sub-issues when they're hidden from the list.
@@ -161,6 +163,20 @@ export function groupIssues(items: Item[], view: ViewState, data: TrackerData): 
         ),
       ];
       break;
+    case "project":
+      groups = [
+        ...sortProjects(data.projects)
+          // Finished projects only get an empty column when something is still in them.
+          .filter((p) => !isClosedProject(p.status) || items.some((i) => i.project_id === p.id))
+          .map((p) => make("project", p.id, p.name, items.filter((i) => i.project_id === p.id))),
+        make(
+          "project",
+          NONE,
+          "No project",
+          items.filter((i) => !i.project_id || !data.projectById.has(i.project_id))
+        ),
+      ];
+      break;
     default:
       return [make("none", "all", "All issues", items)];
   }
@@ -185,6 +201,8 @@ export function groupPatch(group: IssueGroup): IssuePatch {
       return { assignee_id: id };
     case "label":
       return { category_id: id };
+    case "project":
+      return { project_id: id };
     default:
       return {};
   }

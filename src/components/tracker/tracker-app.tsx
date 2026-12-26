@@ -75,14 +75,20 @@ import { ManageCompaniesDialog } from "@/components/workspace-detail/manage-comp
 import { BulkBar } from "./bulk-bar";
 import { CommandMenu, type Command } from "./command-menu";
 import { CreateIssueDialog, type DraftPreset } from "./create-issue-dialog";
+import { CreatePlanningDialog, type PlanningDraft } from "./create-planning-dialog";
 import { DeleteIssuesDialog } from "./delete-issues-dialog";
+import { DocumentPage, DocumentsPage } from "./documents";
 import { PriorityIcon, StatusIcon } from "./icons";
 import { InboxView, groupNotifications, type InboxEntry, type InboxFilter } from "./inbox";
 import { useFinePointer, useIssueDrag, type IssueInteraction, type ScrollTarget } from "./interaction";
+import { InitiativePage, InitiativesPage } from "./initiatives";
 import { IssueBoard } from "./issue-board";
 import { IssueList } from "./issue-list";
 import { IssueView } from "./issue-view";
 import { PickerProvider } from "./picker";
+import { DocumentIcon, InitiativeIcon, ProjectIcon } from "./planning-icons";
+import type { PlanningNav } from "./planning-ui";
+import { ProjectPage, ProjectsPage } from "./projects";
 import { useApplyUpdates, usePropertyPicker, type PropertyKind } from "./properties";
 import { RelationIcon, relationIssueOptions, useAddRelation, useRelationPicker } from "./relations";
 import { SaveViewDialog } from "./save-view-dialog";
@@ -147,6 +153,24 @@ function newId() {
     : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+/** Pages for planning, each with its own query parameter. */
+type PlanningPage =
+  | { kind: "projects" | "initiatives" | "documents" }
+  | { kind: "project" | "initiative" | "document"; id: string };
+
+function planningPageFrom(params: { get: (key: string) => string | null; has: (key: string) => boolean }): PlanningPage | null {
+  for (const kind of ["project", "initiative", "document"] as const) {
+    const id = params.get(kind);
+    if (id) return { kind, id };
+  }
+  for (const kind of ["projects", "initiatives", "documents"] as const) if (params.has(kind)) return { kind };
+  return null;
+}
+
+function planningQuery(page: PlanningPage) {
+  return "id" in page ? `${page.kind}=${encodeURIComponent(page.id)}` : page.kind;
+}
+
 type ViewDialogState = { mode: "create" } | { mode: "rename"; view: SavedView } | null;
 
 function TrackerShell() {
@@ -199,6 +223,9 @@ function TrackerShell() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [deleteTargets, setDeleteTargets] = useState<Item[] | null>(null);
   const [viewDialog, setViewDialog] = useState<ViewDialogState>(null);
+  const [planningDraft, setPlanningDraft] = useState<PlanningDraft | null>(null);
+  /** A document that was just created, so its title is ready to type over. */
+  const [newDocumentId, setNewDocumentId] = useState<string | null>(null);
   const [inboxFilter, setInboxFilter] = useState<InboxFilter>("all");
   const chord = useRef<{ key: string; at: number } | null>(null);
   const addRelation = useAddRelation();
@@ -224,17 +251,33 @@ function TrackerShell() {
   // ---- Open issue (URL driven) ------------------------------------------
   const issueParam = searchParams.get("issue");
   const openIssue = issueParam ? data.items.find((i) => String(i.item_number) === issueParam) ?? null : null;
-  const openIndex = openIssue ? visible.findIndex((i) => i.id === openIssue.id) : -1;
 
   // ---- Inbox (URL driven: ?inbox, ?inbox&issue=N) ------------------------
   const inboxOpen = searchParams.has("inbox");
+
+  // ---- Planning pages (URL driven: ?projects, ?project=ID, ?project=ID&issue=N) ----
+  const planningPage = useMemo(() => (inboxOpen ? null : planningPageFrom(searchParams)), [inboxOpen, searchParams]);
+  /** A page open inside the inbox, from a mention: ?inbox&document=ID. */
+  const inboxPage = useMemo(() => (inboxOpen ? planningPageFrom(searchParams) : null), [inboxOpen, searchParams]);
+  const shownPage = planningPage ?? inboxPage;
+  /** Place in the issue list; planning pages show their own issues, so there's no next or previous. */
+  const openIndex = openIssue && !planningPage ? visible.findIndex((i) => i.id === openIssue.id) : -1;
+  /** The page an open issue goes back to; empty for the issue list. */
+  const pageQuery = inboxOpen ? "inbox" : planningPage ? planningQuery(planningPage) : "";
   const openIssueId = openIssue?.id ?? null;
+  const openInboxKey = !inboxOpen
+    ? null
+    : openIssueId
+      ? `issue:${openIssueId}`
+      : inboxPage && "id" in inboxPage
+        ? `${inboxPage.kind}:${inboxPage.id}`
+        : null;
   const inboxEntries = useMemo(() => {
-    const entries = groupNotifications(data.notifications, data.itemById);
+    const entries = groupNotifications(data.notifications, data);
     // Keep the open entry listed after opening it marks it read.
-    return inboxFilter === "unread" ? entries.filter((e) => e.unread || e.issue.id === openIssueId) : entries;
-  }, [data.notifications, data.itemById, inboxFilter, openIssueId]);
-  const inboxIndex = inboxOpen && openIssueId ? inboxEntries.findIndex((e) => e.issue.id === openIssueId) : -1;
+    return inboxFilter === "unread" ? entries.filter((e) => e.unread || e.key === openInboxKey) : entries;
+  }, [data, inboxFilter, openInboxKey]);
+  const inboxIndex = openInboxKey ? inboxEntries.findIndex((e) => e.key === openInboxKey) : -1;
   const inboxEntry = inboxIndex === -1 ? null : inboxEntries[inboxIndex];
 
   const focusIssue = useCallback((id: string) => {
@@ -244,12 +287,12 @@ function TrackerShell() {
 
   const showIssue = useCallback(
     (issue: Item, mode: "push" | "replace" = "push") => {
-      const url = `${pathname}?${inboxOpen ? "inbox&" : ""}issue=${issue.item_number}`;
+      const url = `${pathname}?${pageQuery ? `${pageQuery}&` : ""}issue=${issue.item_number}`;
       if (mode === "push") window.history.pushState(null, "", url);
       else window.history.replaceState(null, "", url);
       focusIssue(issue.id);
     },
-    [pathname, inboxOpen, focusIssue]
+    [pathname, pageQuery, focusIssue]
   );
 
   /** Opens an issue in the list context, leaving the inbox. */
@@ -262,8 +305,8 @@ function TrackerShell() {
   );
 
   const closeIssue = useCallback(() => {
-    window.history.pushState(null, "", inboxOpen ? `${pathname}?inbox` : pathname);
-  }, [pathname, inboxOpen]);
+    window.history.pushState(null, "", pageQuery ? `${pathname}?${pageQuery}` : pathname);
+  }, [pathname, pageQuery]);
 
   const goList = useCallback(() => {
     window.history.pushState(null, "", pathname);
@@ -273,20 +316,31 @@ function TrackerShell() {
     window.history.pushState(null, "", `${pathname}?inbox`);
   }, [pathname]);
 
+  const goPlanning = useCallback(
+    (page: PlanningPage) => window.history.pushState(null, "", `${pathname}?${planningQuery(page)}`),
+    [pathname]
+  );
+
   const openInboxEntry = useCallback(
-    (entry: InboxEntry, mode: "push" | "replace" = "push") => showIssue(entry.issue, mode),
-    [showIssue]
+    (entry: InboxEntry, mode: "push" | "replace" = "push") => {
+      const { subject } = entry;
+      if (subject.kind === "issue") return showIssue(subject.issue, mode);
+      const url = `${pathname}?inbox&${planningQuery({ kind: subject.kind, id: subject.id })}`;
+      if (mode === "push") window.history.pushState(null, "", url);
+      else window.history.replaceState(null, "", url);
+    },
+    [pathname, showIssue]
   );
 
   // Opening a notification marks it read once; U can still mark it unread while it stays open.
-  const markedOpenId = useRef<string | null>(null);
+  const markedOpenKey = useRef<string | null>(null);
   useEffect(() => {
     if (!inboxEntry) {
-      markedOpenId.current = null;
+      markedOpenKey.current = null;
       return;
     }
-    if (markedOpenId.current === inboxEntry.issue.id) return;
-    markedOpenId.current = inboxEntry.issue.id;
+    if (markedOpenKey.current === inboxEntry.key) return;
+    markedOpenKey.current = inboxEntry.key;
     const unread = inboxEntry.notifications.filter((n) => !n.read_at).map((n) => n.id);
     if (unread.length > 0) void actions.markNotificationsRead(unread, true);
   }, [inboxEntry, actions]);
@@ -305,24 +359,34 @@ function TrackerShell() {
 
   const deleteInboxEntry = useCallback(
     (entry: InboxEntry) => {
-      const index = inboxEntries.findIndex((e) => e.issue.id === entry.issue.id);
+      const index = inboxEntries.findIndex((e) => e.key === entry.key);
       const next = inboxEntries[index + 1] ?? inboxEntries[index - 1] ?? null;
       void actions.deleteNotifications(entry.notifications.map((n) => n.id));
-      if (openIssueId === entry.issue.id) {
+      if (openInboxKey === entry.key) {
         if (next) openInboxEntry(next, "replace");
         else closeIssue();
       }
     },
-    [inboxEntries, actions, openIssueId, openInboxEntry, closeIssue]
+    [inboxEntries, actions, openInboxKey, openInboxEntry, closeIssue]
   );
 
+  const openProject = shownPage?.kind === "project" ? data.projectById.get(shownPage.id) ?? null : null;
+  const openInitiative = shownPage?.kind === "initiative" ? data.initiativeById.get(shownPage.id) ?? null : null;
+  const openDocument = shownPage?.kind === "document" ? data.documentById.get(shownPage.id) ?? null : null;
+  const planningName =
+    openProject?.name ??
+    openInitiative?.name ??
+    openDocument?.title ??
+    (shownPage && !("id" in shownPage) ? { projects: "Projects", initiatives: "Initiatives", documents: "Documents" }[shownPage.kind] : null);
+
   useEffect(() => {
-    document.title = documentTitle(data.workspace.name, openIssue);
-  }, [openIssue, data.workspace.name]);
+    document.title =
+      !openIssue && planningName ? `${planningName} · ${data.workspace.name}` : documentTitle(data.workspace.name, openIssue);
+  }, [openIssue, planningName, data.workspace.name]);
 
   const focused = focusedId ? data.items.find((i) => i.id === focusedId) ?? null : null;
-  /** The issue list is on screen (no issue page, not the inbox). */
-  const inList = !issueParam && !inboxOpen;
+  /** The issue list is on screen (no issue page, not the inbox or a planning page). */
+  const inList = !issueParam && !inboxOpen && !planningPage;
   const target = openIssue ?? (inList ? focused : null);
   /** What property shortcuts and commands act on: the selection, else the open or focused issue. */
   const targets = useMemo(
@@ -333,15 +397,21 @@ function TrackerShell() {
   // ---- Navigation ---------------------------------------------------------
   const openCreate = useCallback(
     (preset: DraftPreset = {}) => {
-      const base: DraftPreset = view.scope === "mine" ? { assignee_id: data.currentUser.id } : {};
+      const base: DraftPreset = !planningPage && view.scope === "mine" ? { assignee_id: data.currentUser.id } : {};
+      if (openProject) base.project_id = openProject.id;
       setCreateState({ open: true, preset: { ...base, ...preset } });
     },
-    [view.scope, data.currentUser.id]
+    [view.scope, data.currentUser.id, planningPage, openProject]
   );
 
   const createSubIssue = useCallback(
     (parent: Item) =>
-      openCreate({ parent_id: parent.id, component_id: parent.component_id, owner_company_id: parent.owner_company_id }),
+      openCreate({
+        parent_id: parent.id,
+        component_id: parent.component_id,
+        owner_company_id: parent.owner_company_id,
+        project_id: parent.project_id,
+      }),
     [openCreate]
   );
 
@@ -357,6 +427,8 @@ function TrackerShell() {
           return openCreate({ assignee_id: value });
         case "label":
           return openCreate({ category_id: value });
+        case "project":
+          return openCreate({ project_id: value });
         default:
           return openCreate();
       }
@@ -411,14 +483,14 @@ function TrackerShell() {
       if (inboxOpen) {
         const index = inboxIndex === -1 ? (delta === 1 ? 0 : inboxEntries.length - 1) : inboxIndex + delta;
         const next = inboxEntries[index];
-        if (next) openInboxEntry(next, openIssueId ? "replace" : "push");
+        if (next) openInboxEntry(next, openInboxKey ? "replace" : "push");
         return;
       }
       if (openIndex === -1) return;
       const next = visible[openIndex + delta];
       if (next) showIssue(next, "replace");
     },
-    [inboxOpen, inboxIndex, inboxEntries, openInboxEntry, openIssueId, openIndex, visible, showIssue]
+    [inboxOpen, inboxIndex, inboxEntries, openInboxEntry, openInboxKey, openIndex, visible, showIssue]
   );
 
   // ---- Selection ----------------------------------------------------------
@@ -678,9 +750,63 @@ function TrackerShell() {
   }, [goList, clearSelection, setOpenSaved, setBaseView]);
 
   const toggleLayout = useCallback(() => {
-    if (openIssue || inboxOpen) goList();
+    if (!inList) goList();
     setView((v) => ({ ...v, layout: v.layout === "board" ? "list" : "board" }));
-  }, [openIssue, inboxOpen, goList, setView]);
+  }, [inList, goList, setView]);
+
+  /** Escape goes up a level: an open project to all projects, a document to where it's kept. */
+  const goUp = useCallback(() => {
+    if (!shownPage || !("id" in shownPage)) return;
+    if (shownPage.kind === "project") goPlanning({ kind: "projects" });
+    else if (shownPage.kind === "initiative") goPlanning({ kind: "initiatives" });
+    else if (openDocument?.project_id) goPlanning({ kind: "project", id: openDocument.project_id });
+    else if (openDocument?.initiative_id) goPlanning({ kind: "initiative", id: openDocument.initiative_id });
+    else goPlanning({ kind: "documents" });
+  }, [shownPage, openDocument, goPlanning]);
+
+  /** Shows a project's issues in the main list, grouped by status. */
+  const openProjectView = useCallback(
+    (projectId: string) => {
+      goList();
+      setQuery("");
+      clearSelection();
+      setOpenSaved(null);
+      setBaseView((v) => ({
+        ...v,
+        scope: "all",
+        tab: "all",
+        groupBy: "status",
+        showSubIssues: true,
+        filters: { ...EMPTY_FILTERS, project: [projectId] },
+      }));
+    },
+    [goList, clearSelection, setOpenSaved, setBaseView]
+  );
+
+  const nav: PlanningNav = useMemo(
+    () => ({
+      openIssue: (issue) => showIssue(issue),
+      openProjects: () => goPlanning({ kind: "projects" }),
+      openProject: (id) => goPlanning({ kind: "project", id }),
+      openInitiatives: () => goPlanning({ kind: "initiatives" }),
+      openInitiative: (id) => goPlanning({ kind: "initiative", id }),
+      openDocuments: () => goPlanning({ kind: "documents" }),
+      openDocument: (id, created) => {
+        setNewDocumentId(created ? id : null);
+        goPlanning({ kind: "document", id });
+      },
+      openSidebar: () => setSidebarOpen(true),
+    }),
+    [showIssue, goPlanning]
+  );
+
+  const createDocumentHere = useCallback(async () => {
+    const created = await actions.createDocument({
+      project_id: openProject?.id ?? null,
+      initiative_id: openInitiative?.id ?? null,
+    });
+    if (created) nav.openDocument(created.id, true);
+  }, [actions, openProject, openInitiative, nav]);
 
   const openSavedView = useCallback(
     (saved: SavedView) => {
@@ -751,6 +877,7 @@ function TrackerShell() {
     for (const value of filters.priority) names.push(priorityLabel(value));
     for (const id of filters.assignee) names.push(id === NONE ? "Unassigned" : data.personLabel(id));
     for (const id of filters.component) names.push(id === NONE ? "No component" : data.componentById.get(id)?.name ?? "");
+    for (const id of filters.project) names.push(id === NONE ? "No project" : data.projectById.get(id)?.name ?? "");
     for (const id of filters.owner) names.push(id === NONE ? "No owner" : data.companyById.get(id)?.name ?? "");
     for (const bucket of filters.due) names.push(DUE_FILTERS.find((f) => f.value === bucket)?.label ?? "");
     const parts = names.filter(Boolean).slice(0, 3);
@@ -794,9 +921,12 @@ function TrackerShell() {
       const now = Date.now();
       const pending = chord.current && now - chord.current.at < 1000 ? chord.current.key : null;
       chord.current = null;
-      if (pending === "g" && ["m", "i", "n"].includes(key)) {
+      if (pending === "g" && ["m", "i", "n", "p", "t", "d"].includes(key)) {
         event.preventDefault();
         if (key === "n") goInbox();
+        else if (key === "p") nav.openProjects();
+        else if (key === "t") nav.openInitiatives();
+        else if (key === "d") nav.openDocuments();
         else goScope(key === "m" ? "mine" : "all");
         return;
       }
@@ -834,6 +964,14 @@ function TrackerShell() {
         return;
       }
 
+      if (event.shiftKey && key === "p") {
+        if (targets.length > 0) {
+          event.preventDefault();
+          pickFor("project");
+        }
+        return;
+      }
+
       switch (key) {
         case "g":
         case "m":
@@ -850,12 +988,14 @@ function TrackerShell() {
           return;
         case "j":
         case "arrowdown":
+          if (planningPage) return;
           event.preventDefault();
           if (openIssue || inboxOpen) stepIssue(1);
           else moveVertical(1);
           return;
         case "k":
         case "arrowup":
+          if (planningPage) return;
           event.preventDefault();
           if (openIssue || inboxOpen) stepIssue(-1);
           else moveVertical(-1);
@@ -895,9 +1035,12 @@ function TrackerShell() {
           }
           return;
         case "escape":
-          if (openIssue) {
+          if (openIssue || inboxPage) {
             event.preventDefault();
             closeIssue();
+          } else if (planningPage) {
+            event.preventDefault();
+            goUp();
           } else if (selectionActive) {
             clearSelection();
           } else if (query) {
@@ -936,7 +1079,11 @@ function TrackerShell() {
     openIssue,
     inList,
     inboxOpen,
+    planningPage,
+    goUp,
+    nav,
     inboxEntry,
+    inboxPage,
     query,
     board,
     selectionActive,
@@ -1001,6 +1148,7 @@ function TrackerShell() {
         },
         { id: "label", group, label: "Change label…", page: "label", shortcut: ["L"], icon: <Tag className="size-3.5" /> },
         { id: "component", group, label: "Set component…", page: "component", icon: <Boxes className="size-3.5" /> },
+        { id: "project", group, label: "Add to project…", page: "project", shortcut: ["Shift", "P"], keywords: "move", icon: <ProjectIcon /> },
         { id: "owner", group, label: "Set owner company…", page: "owner", icon: <Building2 className="size-3.5" /> },
         {
           id: "due",
@@ -1130,6 +1278,24 @@ function TrackerShell() {
     }
 
     list.push(
+      { id: "create-project", group: "Planning", label: "Create project", icon: <ProjectIcon />, run: () => setPlanningDraft({ kind: "project", initiativeId: openInitiative?.id }) },
+      { id: "create-initiative", group: "Planning", label: "Create initiative", keywords: "goal", icon: <InitiativeIcon />, run: () => setPlanningDraft({ kind: "initiative" }) },
+      { id: "create-document", group: "Planning", label: "Create document", keywords: "doc spec plan note", icon: <DocumentIcon />, run: () => void createDocumentHere() },
+      { id: "go-projects", group: "Planning", label: "Go to Projects", shortcut: ["G", "P"], icon: <ProjectIcon />, run: nav.openProjects },
+      { id: "go-initiatives", group: "Planning", label: "Go to Initiatives", shortcut: ["G", "T"], icon: <InitiativeIcon />, run: nav.openInitiatives },
+      { id: "go-documents", group: "Planning", label: "Go to Documents", shortcut: ["G", "D"], icon: <DocumentIcon />, run: nav.openDocuments }
+    );
+    for (const project of data.projects) {
+      list.push({ id: `project-${project.id}`, group: "Planning", label: `Open project: ${project.name}`, icon: <ProjectIcon />, run: () => nav.openProject(project.id) });
+    }
+    for (const initiative of data.initiatives) {
+      list.push({ id: `initiative-${initiative.id}`, group: "Planning", label: `Open initiative: ${initiative.name}`, icon: <InitiativeIcon />, run: () => nav.openInitiative(initiative.id) });
+    }
+    for (const doc of data.documents) {
+      list.push({ id: `document-${doc.id}`, group: "Planning", label: `Open document: ${doc.title}`, icon: <DocumentIcon />, run: () => nav.openDocument(doc.id) });
+    }
+
+    list.push(
       { id: "go-inbox", group: "Navigation", label: "Go to Inbox", shortcut: ["G", "N"], keywords: "notifications", icon: <Inbox className="size-3.5" />, run: goInbox },
       { id: "go-mine", group: "Navigation", label: "Go to My issues", shortcut: ["G", "M"], icon: <UserRound className="size-3.5" />, run: () => goScope("mine") },
       { id: "go-all", group: "Navigation", label: "Go to All issues", shortcut: ["G", "I"], icon: <CircleDot className="size-3.5" />, run: () => goScope("all") },
@@ -1160,7 +1326,7 @@ function TrackerShell() {
       { id: "tab-active", group: "View", label: "Show active issues", icon: <Rows3 className="size-3.5" />, run: () => setView((v) => ({ ...v, tab: "active" })) },
       { id: "tab-all", group: "View", label: "Show all issues", icon: <Rows3 className="size-3.5" />, run: () => setView((v) => ({ ...v, tab: "all" })) },
       { id: "tab-done", group: "View", label: "Show done issues", icon: <Rows3 className="size-3.5" />, run: () => setView((v) => ({ ...v, tab: "done" })) },
-      ...(["status", "priority", "assignee", "label", "none"] as const)
+      ...(["status", "priority", "assignee", "label", "project", "none"] as const)
         .filter((groupBy) => !(board && groupBy === "none"))
         .map((groupBy) => ({
           id: `group-${groupBy}`,
@@ -1248,6 +1414,9 @@ function TrackerShell() {
     toggleArchive,
     toggleSubscribed,
     toggleFavorite,
+    nav,
+    openInitiative,
+    createDocumentHere,
   ]);
 
   const toggleGroup = useCallback(
@@ -1263,7 +1432,11 @@ function TrackerShell() {
   const title = archive && !loadedView ? "Archive" : view.scope === "mine" ? "My issues" : "Issues";
   const narrowed = !!query || activeFilterCount(view.filters) > 0;
   const showEmpty = issueCount === 0 && (!board || narrowed || groups.length === 0);
-  const sidebarPage: SidebarPage | null = inboxOpen ? "inbox" : loadedView ? null : archive ? "archive" : view.scope;
+  const sidebarPlanning = planningPage
+    ? ({ project: "projects", initiative: "initiatives", document: "documents" } as const)[planningPage.kind as "project"] ??
+      (planningPage.kind as "projects" | "initiatives" | "documents")
+    : null;
+  const sidebarPage: SidebarPage | null = inboxOpen ? "inbox" : sidebarPlanning ? sidebarPlanning : loadedView ? null : archive ? "archive" : view.scope;
 
   const issueView = (issue: Item, inInbox: boolean) => (
     <IssueView
@@ -1274,9 +1447,12 @@ function TrackerShell() {
       onStep={stepIssue}
       onDelete={() => requestDelete([issue])}
       onOpenIssue={(other) => showIssue(other)}
+      onOpenProject={nav.openProject}
+      onOpenInitiative={nav.openInitiative}
       onCreateSubIssue={() => createSubIssue(issue)}
       onToggleArchive={() => toggleArchive([issue])}
-      closeLabel={inInbox ? "Back to inbox" : undefined}
+      closeLabel={inInbox ? "Back to inbox" : planningName ? `Back to ${planningName}` : undefined}
+      backTo={inInbox ? undefined : planningName ?? undefined}
     />
   );
 
@@ -1285,10 +1461,61 @@ function TrackerShell() {
       <p className="text-[14px] font-medium text-fg-strong">Issue not found</p>
       <p className="text-fg-muted">It may have been deleted, or the link is wrong.</p>
       <button type="button" className={headerButtonClass} onClick={closeIssue}>
-        {inboxOpen ? "Back to inbox" : "Back to issues"}
+        {inboxOpen ? "Back to inbox" : planningName ? `Back to ${planningName}` : "Back to issues"}
       </button>
     </div>
   );
+
+  const planningView = () => {
+    if (!shownPage) return null;
+    switch (shownPage.kind) {
+      case "projects":
+        return <ProjectsPage nav={nav} onCreate={() => setPlanningDraft({ kind: "project" })} />;
+      case "initiatives":
+        return <InitiativesPage nav={nav} onCreate={() => setPlanningDraft({ kind: "initiative" })} />;
+      case "documents":
+        return <DocumentsPage nav={nav} />;
+      case "project":
+        if (openProject) {
+          return (
+            <ProjectPage
+              key={openProject.id}
+              project={openProject}
+              nav={nav}
+              onCreateIssue={() => openCreate()}
+              onOpenAsView={() => openProjectView(openProject.id)}
+            />
+          );
+        }
+        break;
+      case "initiative":
+        if (openInitiative) {
+          return (
+            <InitiativePage
+              key={openInitiative.id}
+              initiative={openInitiative}
+              nav={nav}
+              onCreateProject={() => setPlanningDraft({ kind: "project", initiativeId: openInitiative.id })}
+            />
+          );
+        }
+        break;
+      case "document":
+        if (openDocument) {
+          return <DocumentPage key={openDocument.id} document={openDocument} isNew={newDocumentId === openDocument.id} nav={nav} />;
+        }
+    }
+    const noun = shownPage.kind;
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
+        <p className="text-[14px] font-medium text-fg-strong">{noun[0].toUpperCase() + noun.slice(1)} not found</p>
+        <p className="text-fg-muted">It may have been deleted, or the link is wrong.</p>
+        <button type="button" className={headerButtonClass} onClick={goUp}>
+          Back to {noun}s
+        </button>
+      </div>
+    );
+  };
 
   return (
     <div className="flex h-dvh overflow-hidden bg-app text-[13px] text-fg">
@@ -1297,6 +1524,9 @@ function TrackerShell() {
         onScope={goScope}
         onInbox={goInbox}
         onArchive={goArchive}
+        onProjects={nav.openProjects}
+        onInitiatives={nav.openInitiatives}
+        onDocuments={nav.openDocuments}
         onOpenIssue={showIssueInList}
         savedViews={savedViews}
         activeViewId={loadedView?.id ?? null}
@@ -1321,16 +1551,28 @@ function TrackerShell() {
               entries={inboxEntries}
               filter={inboxFilter}
               onFilterChange={setInboxFilter}
-              selectedIssueId={openIssueId}
-              onOpen={(entry) => openInboxEntry(entry, issueParam ? "replace" : "push")}
+              selectedKey={openInboxKey}
+              onOpen={(entry) => openInboxEntry(entry, openInboxKey ? "replace" : "push")}
               onOpenSidebar={() => setSidebarOpen(true)}
-              className={cn("w-full shrink-0 border-line lg:w-[380px] lg:border-r", issueParam && "hidden lg:flex")}
+              className={cn("w-full shrink-0 border-line lg:w-[380px] lg:border-r", (issueParam || inboxPage) && "hidden lg:flex")}
             />
-            <div className={cn("min-w-0 flex-1 flex-col", issueParam ? "flex" : "hidden lg:flex")}>
+            <div className={cn("min-w-0 flex-1 flex-col", issueParam || inboxPage ? "flex" : "hidden lg:flex")}>
               {openIssue ? (
                 issueView(openIssue, true)
               ) : issueParam ? (
                 notFound
+              ) : inboxPage ? (
+                <>
+                  {/* The list is hidden here on narrow screens. */}
+                  <button
+                    type="button"
+                    onClick={closeIssue}
+                    className="flex h-9 shrink-0 items-center border-b border-line px-4 text-left text-[13px] text-fg-muted hover:text-fg lg:hidden"
+                  >
+                    ‹ Back to inbox
+                  </button>
+                  {planningView()}
+                </>
               ) : (
                 <div className="flex flex-1 flex-col items-center justify-center gap-2 text-center">
                   <Inbox className="size-8 text-fg-subtle" strokeWidth={1.5} />
@@ -1344,6 +1586,8 @@ function TrackerShell() {
         )}
 
         {!inboxOpen && issueParam && (openIssue ? issueView(openIssue, false) : notFound)}
+
+        {planningPage && !issueParam && planningView()}
 
         <div className={!inList ? "hidden" : "relative flex min-h-0 flex-1 flex-col"}>
           <ViewHeader
@@ -1407,6 +1651,11 @@ function TrackerShell() {
         preset={createState.preset}
         onCreated={(issue) => focusIssue(issue.id)}
         onView={(issue) => showIssue(issue)}
+      />
+      <CreatePlanningDialog
+        draft={planningDraft}
+        onClose={() => setPlanningDraft(null)}
+        onCreated={(kind, id) => goPlanning({ kind, id })}
       />
       <CommandMenu
         open={paletteState.open}

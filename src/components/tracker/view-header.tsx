@@ -20,6 +20,7 @@ import {
 } from "@/lib/tracker";
 import { Kbd, PriorityIcon, StatusIcon } from "./icons";
 import { PickerPanel, type PickerOption } from "./picker";
+import { ProjectIcon } from "./planning-icons";
 import { propertyOptions } from "./properties";
 import { useTracker, type TrackerData } from "./tracker-provider";
 import { useModKey } from "./use-mod-key";
@@ -32,6 +33,7 @@ const FILTER_KINDS: { key: FilterKey; label: string; options: (data: TrackerData
   { key: "assignee", label: "Assignee", options: (data) => propertyOptions("assignee", data) },
   { key: "label", label: "Label", options: (data) => propertyOptions("label", data) },
   { key: "component", label: "Component", options: (data) => propertyOptions("component", data) },
+  { key: "project", label: "Project", options: (data) => propertyOptions("project", data) },
   { key: "owner", label: "Owner", options: (data) => propertyOptions("owner", data) },
   {
     key: "due",
@@ -301,6 +303,8 @@ function FilterKindIcon({ kind }: { kind: FilterKey }) {
       return <PriorityIcon value={2} />;
     case "due":
       return <CalendarDays className="size-3.5 text-fg-muted" />;
+    case "project":
+      return <ProjectIcon className="text-fg-muted" />;
     default:
       return <span className="size-1.5 rounded-full bg-fg-subtle" />;
   }
@@ -383,6 +387,7 @@ const GROUP_OPTIONS: { value: GroupBy; label: string }[] = [
   { value: "priority", label: "Priority" },
   { value: "assignee", label: "Assignee" },
   { value: "label", label: "Label" },
+  { value: "project", label: "Project" },
   { value: "none", label: "No grouping" },
 ];
 
@@ -399,6 +404,7 @@ const DISPLAY_PROPS: { value: DisplayProp; label: string }[] = [
   { value: "priority", label: "Priority" },
   { value: "label", label: "Label" },
   { value: "component", label: "Component" },
+  { value: "project", label: "Project" },
   { value: "owner", label: "Owner" },
   { value: "due", label: "Due date" },
   { value: "subIssues", label: "Sub-issues" },

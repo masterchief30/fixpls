@@ -7,7 +7,7 @@ import type { Item } from "@/lib/types";
 import { issueKey, personName, statusMeta, type ViewState } from "@/lib/tracker";
 import { Avatar, LabelDot, Pill, PriorityIcon, StatusIcon, UnassignedIcon } from "./icons";
 import { useLongPress, type IssueInteraction, type ScrollTarget } from "./interaction";
-import { CellButton, DueChip, GroupIcon, SelectBox, SubIssueChips, shortDate } from "./issue-list";
+import { CellButton, DueChip, GroupIcon, ProjectChip, SelectBox, SubIssueChips, shortDate } from "./issue-list";
 import { PullRequestChip } from "./pull-requests";
 import { RelationChips } from "./relations";
 import { useTracker } from "./tracker-provider";
@@ -241,6 +241,7 @@ function IssueCard({ issue, view, interaction }: { issue: Item; view: ViewState;
       {(display.priority ||
         (display.label && category) ||
         (display.component && component) ||
+        (display.project && issue.project_id) ||
         (display.owner && owner) ||
         (display.due && issue.due_date) ||
         (display.subIssues && (issue.parent_id || data.childrenById.has(issue.id))) ||
@@ -272,6 +273,7 @@ function IssueCard({ issue, view, interaction }: { issue: Item; view: ViewState;
               </Pill>
             </CellButton>
           )}
+          {display.project && groupBy !== "project" && <ProjectChip issue={issue} />}
           {display.owner && owner && (
             <CellButton kind="owner" issue={issue} label="Owner" className="rounded-full">
               <Pill title={owner.name}>

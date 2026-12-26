@@ -1,0 +1,183 @@
+"use client";
+
+import { useState } from "react";
+import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
+import { UsersRound, X } from "lucide-react";
+import { NONE } from "@/lib/tracker";
+import { initiativeStatusLabel, projectStatusLabel } from "@/lib/planning";
+import type { InitiativeStatus, ProjectStatus } from "@/lib/types";
+import { Chip } from "./create-issue-dialog";
+import { INITIATIVE_STATUS_OPTIONS } from "./initiatives";
+import { PickerProvider } from "./picker";
+import { InitiativeStatusIcon, ProjectStatusIcon } from "./planning-icons";
+import { DateValue, PersonValue, usePlanningPickers } from "./planning-ui";
+import { PROJECT_STATUS_OPTIONS } from "./projects";
+import { propertyOptions } from "./properties";
+import { useTracker, useTrackerActions } from "./tracker-provider";
+
+/** `initiativeId` links the new project to that initiative. */
+export type PlanningDraft = { kind: "project"; initiativeId?: string } | { kind: "initiative" };
+
+export function CreatePlanningDialog({
+  draft,
+  onClose,
+  onCreated,
+}: {
+  /** What to create; null while the dialog is closed. */
+  draft: PlanningDraft | null;
+  onClose: () => void;
+  onCreated: (kind: PlanningDraft["kind"], id: string) => void;
+}) {
+  return (
+    <DialogPrimitive.Root open={!!draft} onOpenChange={(open) => !open && onClose()}>
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Backdrop className="fixed inset-0 z-50 bg-black/40 data-open:animate-in data-open:fade-in-0" />
+        <DialogPrimitive.Popup
+          data-tracker-overlay
+          className="fixed top-[14vh] left-1/2 z-50 w-[calc(100%-1.5rem)] max-w-[600px] -translate-x-1/2 rounded-xl border border-line-strong bg-overlay text-fg shadow-[0_24px_80px_rgba(0,0,0,0.6)] outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-[0.98]"
+        >
+          <PickerProvider>{draft && <PlanningForm draft={draft} onClose={onClose} onCreated={onCreated} />}</PickerProvider>
+        </DialogPrimitive.Popup>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
+  );
+}
+
+function PlanningForm({
+  draft,
+  onClose,
+  onCreated,
+}: {
+  draft: PlanningDraft;
+  onClose: () => void;
+  onCreated: (kind: PlanningDraft["kind"], id: string) => void;
+}) {
+  const data = useTracker();
+  const { createProject, createInitiative, setInitiativeProject, setProjectContributors } = useTrackerActions();
+  const { openPicker, pickStatus, pickPerson, pickDate } = usePlanningPickers();
+  const isProject = draft.kind === "project";
+  const [name, setName] = useState("");
+  const [summary, setSummary] = useState("");
+  const [projectStatus, setProjectStatus] = useState<ProjectStatus>("planned");
+  const [initiativeStatus, setInitiativeStatus] = useState<InitiativeStatus>("planned");
+  const [person, setPerson] = useState<string | null>(data.currentUser.id);
+  const [contributors, setContributors] = useState<string[]>([]);
+  const [start, setStart] = useState<string | null>(null);
+  const [target, setTarget] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const initiative = draft.kind === "project" && draft.initiativeId ? data.initiativeById.get(draft.initiativeId) : undefined;
+
+  const pickContributors = (anchor: HTMLElement) =>
+    openPicker({
+      anchor,
+      placeholder: "Add contributors…",
+      multiple: true,
+      selected: contributors,
+      options: propertyOptions("assignee", data).filter((o) => o.value !== NONE),
+      onSelect: (id) => setContributors((ids) => (ids.includes(id) ? ids.filter((other) => other !== id) : [...ids, id])),
+    });
+
+  const submit = async () => {
+    if (!name.trim() || saving) return;
+    setSaving(true);
+    const shared = { name: name.trim(), summary: summary.trim() || null, target_date: target };
+    const created = isProject
+      ? await createProject({ ...shared, status: projectStatus, lead_id: person, start_date: start })
+      : await createInitiative({ ...shared, status: initiativeStatus, owner_id: person });
+    if (created && isProject) await setProjectContributors(created.id, contributors, true);
+    if (created && initiative) await setInitiativeProject(initiative.id, created.id, true);
+    setSaving(false);
+    if (!created) return;
+    onClose();
+    onCreated(draft.kind, created.id);
+  };
+
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        void submit();
+      }}
+    >
+      <div className="flex items-center gap-2 px-4 pt-3.5">
+        <DialogPrimitive.Title className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-fg">
+          {isProject ? "New project" : "New initiative"}
+          {initiative && <span className="font-normal text-fg-muted"> in {initiative.name}</span>}
+        </DialogPrimitive.Title>
+        <DialogPrimitive.Close
+          aria-label="Close"
+          className="flex size-7 items-center justify-center rounded-md text-fg-subtle hover:bg-white/[0.05] hover:text-fg"
+        >
+          <X className="size-4" />
+        </DialogPrimitive.Close>
+      </div>
+      <div className="px-4 pt-2 pb-4">
+        <input
+          autoFocus
+          value={name}
+          maxLength={200}
+          onChange={(event) => setName(event.target.value)}
+          placeholder={isProject ? "Project name" : "Initiative name"}
+          aria-label={isProject ? "Project name" : "Initiative name"}
+          className="w-full bg-transparent text-[18px] font-semibold text-fg-strong outline-none placeholder:text-fg-subtle"
+        />
+        <input
+          value={summary}
+          maxLength={300}
+          onChange={(event) => setSummary(event.target.value)}
+          placeholder="Add a short summary…"
+          aria-label="Summary"
+          className="mt-2 w-full bg-transparent text-[14px] text-fg outline-none placeholder:text-fg-subtle"
+        />
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5 px-4 pb-3">
+        {isProject ? (
+          <Chip onClick={(el) => pickStatus(el, PROJECT_STATUS_OPTIONS, projectStatus, (s) => setProjectStatus(s as ProjectStatus))}>
+            <ProjectStatusIcon status={projectStatus} />
+            {projectStatusLabel(projectStatus)}
+          </Chip>
+        ) : (
+          <Chip
+            onClick={(el) => pickStatus(el, INITIATIVE_STATUS_OPTIONS, initiativeStatus, (s) => setInitiativeStatus(s as InitiativeStatus))}
+          >
+            <InitiativeStatusIcon status={initiativeStatus} />
+            {initiativeStatusLabel(initiativeStatus)}
+          </Chip>
+        )}
+        <Chip onClick={(el) => pickPerson(el, isProject ? "lead" : "owner", person, setPerson)}>
+          {person && <span className="text-fg-subtle">{isProject ? "Lead" : "Owner"}</span>}
+          <PersonValue id={person} empty={isProject ? "Lead" : "Owner"} />
+        </Chip>
+        {isProject && (
+          <Chip onClick={pickContributors}>
+            {contributors.length === 1 ? (
+              <PersonValue id={contributors[0]} empty="" />
+            ) : (
+              <>
+                <UsersRound className="size-3.5 text-fg-muted" />
+                {contributors.length ? `${contributors.length} contributors` : "Contributors"}
+              </>
+            )}
+          </Chip>
+        )}
+        {isProject && (
+          <Chip onClick={(el) => pickDate(el, "start date", start, setStart)}>
+            <DateValue date={start} empty="Start date" />
+          </Chip>
+        )}
+        <Chip onClick={(el) => pickDate(el, "target date", target, setTarget)}>
+          <DateValue date={target} empty="Target date" />
+        </Chip>
+      </div>
+      <div className="flex justify-end border-t border-line-strong px-4 py-3">
+        <button
+          type="submit"
+          disabled={!name.trim() || saving}
+          className="h-8 rounded-md bg-brand px-3 text-[13px] font-medium text-white hover:bg-brand-hover disabled:opacity-50"
+        >
+          {saving ? "Creating…" : isProject ? "Create project" : "Create initiative"}
+        </button>
+      </div>
+    </form>
+  );
+}

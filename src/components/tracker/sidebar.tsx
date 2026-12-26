@@ -44,6 +44,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Avatar, Kbd, StatusIcon } from "./icons";
+import { DocumentIcon, InitiativeIcon, ProjectIcon } from "./planning-icons";
 import { useTracker, useTrackerActions } from "./tracker-provider";
 
 export type SettingsDialog =
@@ -58,13 +59,16 @@ export type SettingsDialog =
   | "api";
 
 /** Sidebar entry for the page that's showing; null while a saved view is open. */
-export type SidebarPage = ViewScope | "inbox" | "archive";
+export type SidebarPage = ViewScope | "inbox" | "archive" | "projects" | "initiatives" | "documents";
 
 interface SidebarProps {
   active: SidebarPage | null;
   onScope: (scope: ViewScope) => void;
   onInbox: () => void;
   onArchive: () => void;
+  onProjects: () => void;
+  onInitiatives: () => void;
+  onDocuments: () => void;
   onOpenIssue: (issue: Item) => void;
   savedViews: SavedView[];
   activeViewId: string | null;
@@ -222,6 +226,9 @@ export function TrackerSidebar({
   onScope,
   onInbox,
   onArchive,
+  onProjects,
+  onInitiatives,
+  onDocuments,
   onOpenIssue,
   savedViews,
   activeViewId,
@@ -359,6 +366,9 @@ export function TrackerSidebar({
               count={counts.all}
               onClick={go(() => onScope("all"))}
             />
+            <NavItem icon={<InitiativeIcon />} label="Initiatives" active={active === "initiatives"} onClick={go(onInitiatives)} />
+            <NavItem icon={<ProjectIcon />} label="Projects" active={active === "projects"} onClick={go(onProjects)} />
+            <NavItem icon={<DocumentIcon />} label="Documents" active={active === "documents"} onClick={go(onDocuments)} />
             <NavItem icon={<Archive className="size-3.5" />} label="Archive" active={active === "archive"} onClick={go(onArchive)} />
             <NavItem
               icon={<LayoutTemplate className="size-3.5" />}

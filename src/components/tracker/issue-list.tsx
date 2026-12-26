@@ -9,6 +9,7 @@ import { NONE, formatDue, isDoneStatus, issueKey, personName, statusMeta, type V
 import { dueTitle, dueTone } from "./due-date";
 import { Avatar, LabelDot, Pill, PriorityIcon, ProgressRing, StatusIcon, UnassignedIcon } from "./icons";
 import { useLongPress, type IssueInteraction, type ScrollTarget } from "./interaction";
+import { ProjectIcon, ProjectStatusIcon } from "./planning-icons";
 import { usePropertyPicker, type PropertyKind } from "./properties";
 import { PullRequestChip } from "./pull-requests";
 import { RelationChips } from "./relations";
@@ -115,6 +116,10 @@ export function GroupIcon({ group }: { group: IssueGroup }) {
       const color = data.categoryById.get(group.value)?.color;
       return <LabelDot color={color ?? "#62666d"} />;
     }
+    case "project": {
+      const project = data.projectById.get(group.value);
+      return project ? <ProjectStatusIcon status={project.status} /> : <ProjectIcon className="text-fg-subtle" />;
+    }
     default:
       return null;
   }
@@ -191,6 +196,21 @@ export function CellButton({
     >
       {children}
     </button>
+  );
+}
+
+/** The issue's project; click to change it. */
+export function ProjectChip({ issue, className }: { issue: Item; className?: string }) {
+  const data = useTracker();
+  const project = issue.project_id ? data.projectById.get(issue.project_id) : undefined;
+  if (!project) return null;
+  return (
+    <CellButton kind="project" issue={issue} label={`Project: ${project.name}`} className={cn("rounded-full", className)}>
+      <Pill title={project.name}>
+        <ProjectIcon className="size-3" />
+        <span className="truncate">{project.name}</span>
+      </Pill>
+    </CellButton>
   );
 }
 
@@ -340,6 +360,7 @@ function IssueRow({ issue, view, interaction }: { issue: Item; view: ViewState; 
             </Pill>
           </CellButton>
         )}
+        {display.project && view.groupBy !== "project" && <ProjectChip issue={issue} />}
         {display.owner && owner && (
           <CellButton kind="owner" issue={issue} label="Owner" className="hidden rounded-full lg:flex">
             <Pill title={owner.name}>

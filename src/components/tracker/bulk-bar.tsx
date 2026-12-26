@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { Box, Building2, CalendarDays, CircleDashed, ListTree, SignalHigh, Tag, Trash2, UserRound, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Kbd } from "./icons";
+import { ProjectIcon } from "./planning-icons";
 import type { PropertyKind } from "./properties";
 
 const ACTIONS: { kind: PropertyKind; label: string; icon: ReactNode; shortcut?: string; wide?: boolean }[] = [
@@ -11,6 +12,7 @@ const ACTIONS: { kind: PropertyKind; label: string; icon: ReactNode; shortcut?: 
   { kind: "priority", label: "Priority", icon: <SignalHigh className="size-3.5" />, shortcut: "P" },
   { kind: "assignee", label: "Assignee", icon: <UserRound className="size-3.5" />, shortcut: "A" },
   { kind: "label", label: "Label", icon: <Tag className="size-3.5" />, shortcut: "L" },
+  { kind: "project", label: "Project", icon: <ProjectIcon /> },
   { kind: "due", label: "Due date", icon: <CalendarDays className="size-3.5" /> },
   { kind: "parent", label: "Parent", icon: <ListTree className="size-3.5" />, wide: true },
   { kind: "component", label: "Component", icon: <Box className="size-3.5" />, wide: true },

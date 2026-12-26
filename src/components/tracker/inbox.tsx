@@ -25,11 +25,19 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Avatar, StatusIcon } from "./icons";
+import { DocumentIcon, InitiativeIcon, ProjectIcon } from "./planning-icons";
 import { useTracker, useTrackerActions, type TrackerData } from "./tracker-provider";
 
-/** All notifications about one issue; the inbox shows one row per issue. */
+/** What notifications are about: an issue, or a page where someone was mentioned. */
+export type InboxSubject =
+  | { kind: "issue"; issue: Item }
+  | { kind: "document" | "project" | "initiative"; id: string; name: string };
+
+/** All notifications about one thing; the inbox shows one row for each. */
 export interface InboxEntry {
-  issue: Item;
+  /** Identifies the row, e.g. "issue:<id>". */
+  key: string;
+  subject: InboxSubject;
   /** Newest first. */
   notifications: Notification[];
   unread: boolean;
@@ -37,28 +45,46 @@ export interface InboxEntry {
 
 export type InboxFilter = "all" | "unread";
 
-/** Groups notifications (newest first) by issue, ordered by each issue's newest notification. */
-export function groupNotifications(notifications: Notification[], itemById: Map<string, Item>): InboxEntry[] {
-  const byIssue = new Map<string, Notification[]>();
-  for (const notification of notifications) {
-    if (!itemById.has(notification.item_id)) continue;
-    const list = byIssue.get(notification.item_id);
-    if (list) list.push(notification);
-    else byIssue.set(notification.item_id, [notification]);
-  }
-  return Array.from(byIssue, ([id, list]) => ({
-    issue: itemById.get(id)!,
-    notifications: list,
-    unread: list.some((n) => !n.read_at),
-  }));
+type InboxSources = Pick<TrackerData, "itemById" | "documentById" | "projectById" | "initiativeById">;
+
+function subjectOf(notification: Notification, data: InboxSources): InboxSubject | null {
+  const issue = notification.item_id && data.itemById.get(notification.item_id);
+  if (issue) return { kind: "issue", issue };
+  const document = notification.document_id && data.documentById.get(notification.document_id);
+  if (document) return { kind: "document", id: document.id, name: document.title };
+  const project = notification.project_id && data.projectById.get(notification.project_id);
+  if (project) return { kind: "project", id: project.id, name: project.name };
+  const initiative = notification.initiative_id && data.initiativeById.get(notification.initiative_id);
+  if (initiative) return { kind: "initiative", id: initiative.id, name: initiative.name };
+  return null;
 }
+
+/** Groups notifications (newest first) by what they're about, ordered by each one's newest notification. */
+export function groupNotifications(notifications: Notification[], data: InboxSources): InboxEntry[] {
+  const entries = new Map<string, InboxEntry>();
+  for (const notification of notifications) {
+    const subject = subjectOf(notification, data);
+    if (!subject) continue;
+    const key = `${subject.kind}:${subject.kind === "issue" ? subject.issue.id : subject.id}`;
+    const entry = entries.get(key) ?? { key, subject, notifications: [], unread: false };
+    entry.notifications.push(notification);
+    if (!notification.read_at) entry.unread = true;
+    entries.set(key, entry);
+  }
+  return Array.from(entries.values());
+}
+
+const PLACES = { document: "Document", project: "Project", initiative: "Initiative" };
+const PLACE_ICONS = { document: DocumentIcon, project: ProjectIcon, initiative: InitiativeIcon };
 
 function describeNotification(notification: Notification) {
   switch (notification.type) {
     case "assigned":
       return "assigned the issue to you";
     case "mentioned":
-      return notification.comment_id ? "mentioned you in a comment" : "mentioned you in the description";
+      if (notification.comment_id) return "mentioned you in a comment";
+      if (notification.item_id) return "mentioned you in the description";
+      return notification.document_id ? "mentioned you" : "mentioned you in the overview";
     case "commented":
       return "commented";
     case "status_changed":
@@ -109,7 +135,7 @@ export function InboxView({
   entries,
   filter,
   onFilterChange,
-  selectedIssueId,
+  selectedKey,
   onOpen,
   onOpenSidebar,
   className,
@@ -117,14 +143,15 @@ export function InboxView({
   entries: InboxEntry[];
   filter: InboxFilter;
   onFilterChange: (filter: InboxFilter) => void;
-  selectedIssueId: string | null;
+  /** The open entry's key. */
+  selectedKey: string | null;
   onOpen: (entry: InboxEntry) => void;
   onOpenSidebar: () => void;
   className?: string;
 }) {
   const data = useTracker();
   const { markNotificationsRead, deleteNotifications } = useTrackerActions();
-  const all = groupNotifications(data.notifications, data.itemById);
+  const all = groupNotifications(data.notifications, data);
   const readIds = data.notifications.filter((n) => n.read_at).map((n) => n.id);
 
   return (
@@ -193,22 +220,22 @@ export function InboxView({
             {filter === "unread" && all.length > 0 ? "No unread notifications" : "You're all caught up"}
           </p>
           <p className="max-w-xs text-fg-muted">
-            You&apos;re notified when someone assigns you, mentions you, or updates an issue you subscribe to.
+            You&apos;re notified when someone assigns you, mentions you in an issue or a document, or updates an issue you subscribe to.
           </p>
         </div>
       ) : (
         <ul className="min-h-0 flex-1 overflow-y-auto" aria-label="Notifications">
           {entries.map((entry) => {
             const latest = entry.notifications[0];
-            const selected = entry.issue.id === selectedIssueId;
+            const { subject } = entry;
+            const selected = entry.key === selectedKey;
+            const PlaceIcon = subject.kind === "issue" ? null : PLACE_ICONS[subject.kind];
             const ids = entry.notifications.map((n) => n.id);
-            const key = issueKey(data.prefix, entry.issue);
             const source = githubSource(latest);
             return (
-              <li key={entry.issue.id} className="group relative border-b border-line/60">
+              <li key={entry.key} className="group relative border-b border-line/60">
                 <button
                   type="button"
-                  data-inbox-issue={entry.issue.id}
                   aria-current={selected ? "true" : undefined}
                   onClick={() => onOpen(entry)}
                   className={cn(
@@ -227,15 +254,24 @@ export function InboxView({
                           entry.unread ? "font-medium text-fg-strong" : "text-fg-muted"
                         )}
                       >
-                        {entry.issue.title}
+                        {subject.kind === "issue" ? subject.issue.title : subject.name}
                       </span>
                       <span className="shrink-0 text-[11.5px] text-fg-subtle tabular-nums group-hover:invisible" suppressHydrationWarning>
                         {ago(latest.created_at)}
                       </span>
                     </span>
                     <span className="mt-0.5 flex items-center gap-1.5 text-[12px] text-fg-subtle">
-                      <StatusIcon name={entry.issue.status} size={11} />
-                      <span className="shrink-0">{key}</span>
+                      {subject.kind === "issue" ? (
+                        <>
+                          <StatusIcon name={subject.issue.status} size={11} />
+                          <span className="shrink-0">{issueKey(data.prefix, subject.issue)}</span>
+                        </>
+                      ) : (
+                        <>
+                          {PlaceIcon && <PlaceIcon className="size-[11px]" />}
+                          <span className="shrink-0">{PLACES[subject.kind]}</span>
+                        </>
+                      )}
                       <span className="min-w-0 truncate">
                         · {actorLabel(latest, data)}
                         {describeNotification(latest)}

@@ -101,18 +101,20 @@ export function issueKey(prefix: string, issue: Pick<Item, "item_number">) {
   return `${prefix}-${issue.item_number ?? "?"}`;
 }
 
+/** The browser tab's title. */
 export function documentTitle(workspaceName: string, issue?: Pick<Item, "item_number" | "title"> | null) {
   return issue ? `${issueKey(workspacePrefix(workspaceName), issue)} ${issue.title}` : `${workspaceName} · plsfix`;
 }
 
-/** Fills columns that are missing until migrations 0015–0017 are applied. */
-export function normalizeItem<T extends Partial<Pick<Item, "priority" | "parent_id" | "due_date" | "archived_at">>>(row: T) {
+/** Fills columns that are missing until migrations 0015–0017 and 0022 are applied. */
+export function normalizeItem<T extends Partial<Pick<Item, "priority" | "parent_id" | "due_date" | "archived_at" | "project_id">>>(row: T) {
   return {
     ...row,
     priority: row.priority ?? 0,
     parent_id: row.parent_id ?? null,
     due_date: row.due_date ?? null,
     archived_at: row.archived_at ?? null,
+    project_id: row.project_id ?? null,
   };
 }
 
@@ -467,7 +469,7 @@ export function avatarColor(seed: string) {
 // ---------------------------------------------------------------------------
 
 export type ViewLayout = "list" | "board";
-export type GroupBy = "status" | "priority" | "assignee" | "label" | "none";
+export type GroupBy = "status" | "priority" | "assignee" | "label" | "project" | "none";
 export type OrderBy = "manual" | "priority" | "due" | "updated" | "created";
 export type ViewTab = "all" | "active" | "done" | "archived";
 export type ViewScope = "all" | "mine";
@@ -476,6 +478,7 @@ export type DisplayProp =
   | "priority"
   | "label"
   | "component"
+  | "project"
   | "owner"
   | "due"
   | "subIssues"
@@ -494,6 +497,7 @@ export interface ViewFilters {
   assignee: string[];
   label: string[];
   component: string[];
+  project: string[];
   owner: string[];
   due: DueFilter[];
 }
@@ -517,6 +521,7 @@ export const EMPTY_FILTERS: ViewFilters = {
   assignee: [],
   label: [],
   component: [],
+  project: [],
   owner: [],
   due: [],
 };
@@ -534,6 +539,7 @@ export const DEFAULT_VIEW: ViewState = {
     priority: true,
     label: true,
     component: true,
+    project: true,
     owner: false,
     due: true,
     subIssues: true,

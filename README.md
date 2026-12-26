@@ -109,6 +109,20 @@ Open [http://localhost:3000](http://localhost:3000).
 
 Realtime is enabled on `items`, `comments`, `activity_log`, `categories`, and `workspace_members`. The workspace view subscribes to changes so new items, comments, and status updates appear instantly.
 
+## Projects, documents and initiatives
+
+- A **project** groups issues towards an outcome, with a lead, contributors, dates, a status and progress. An issue is in at most one.
+  Contributors are the people assigned to its issues, plus anyone added by hand.
+- A **document** is a Markdown page for plans, specs and notes. It lives in a project, in an initiative, or in the workspace.
+  If two people edit one at once, the second to save is asked which text to keep.
+- An **initiative** tracks a company goal. It links any number of projects and issues, and its progress counts both.
+
+An @mention in a document, or in a project's or initiative's overview, notifies that person in their inbox.
+
+Members can create and edit all three. Deleting a project or initiative takes an admin, and keeps its issues and documents.
+
+Setup: run `supabase/migrations/0022_projects_documents_initiatives.sql`.
+
 ## Agents and the command line
 
 plsfix has an MCP endpoint and a command line tool, so agents and scripts can keep bugs, tasks, specs and plans in it.
@@ -130,8 +144,9 @@ claude mcp add --transport http plsfix https://your-site/api/mcp --header "Autho
 ```
 
 Tools: `list_workspaces`, `get_workspace`, `list_issues`, `get_issue`, `create_issue`, `update_issue`, `add_comment`,
-`link_issues`, `unlink_issues`, `create_label`. Issues are addressed by key, like `NET-12`. There is no delete tool:
-agents archive issues with `update_issue`.
+`link_issues`, `unlink_issues`, `create_label`, and `list_`, `get_`, `create_` and `update_` tools for projects, documents
+and initiatives. Issues are addressed by key, like `NET-12`; the rest by name, id or link. There is no delete tool: agents
+archive issues with `update_issue`.
 
 ### Command line
 
@@ -150,6 +165,7 @@ fixpls list --assignee me
 fixpls create "Spec: CSV export" --label Spec --file spec.md
 fixpls update NET-12 --status "In progress"
 fixpls show NET-12 --json
+fixpls create-doc "Launch plan" --project "Billing" --file plan.md
 ```
 
 `fixpls help` lists every command. `FIXPLS_URL` and `FIXPLS_TOKEN` work instead of logging in, and `--json` prints the

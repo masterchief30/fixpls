@@ -15,7 +15,9 @@ import {
   personName,
   relativeDue,
 } from "@/lib/tracker";
+import { sortProjects } from "@/lib/planning";
 import { Avatar, LabelDot, PriorityIcon, StatusIcon, UnassignedIcon } from "./icons";
+import { ProjectIcon, ProjectStatusIcon } from "./planning-icons";
 import { usePicker, type PickerOption, type PickerRequest } from "./picker";
 import { toast } from "./toaster";
 import { useTracker, useTrackerActions, type IssuePatch, type IssueUpdate, type TrackerData } from "./tracker-provider";
@@ -26,6 +28,7 @@ export type PropertyKind =
   | "assignee"
   | "label"
   | "component"
+  | "project"
   | "owner"
   | "source"
   | "due"
@@ -37,6 +40,7 @@ export const PROPERTY_PLACEHOLDER: Record<PropertyKind, string> = {
   assignee: "Assign to…",
   label: "Change label…",
   component: "Set component…",
+  project: "Add to project…",
   owner: "Set owner company…",
   source: "Set reporter source…",
   due: "Try “fri”, “in 2 weeks” or “dec 20”…",
@@ -127,6 +131,16 @@ export function propertyOptions(kind: PropertyKind, data: TrackerData, issues: I
         { value: NONE, label: "No component", icon: <Box className="size-3.5 text-fg-subtle" /> },
         ...data.components.map((c) => ({ value: c.id, label: c.name, icon: <Box className="size-3.5 text-fg-muted" /> })),
       ];
+    case "project":
+      return [
+        { value: NONE, label: "No project", icon: <ProjectIcon className="text-fg-subtle" /> },
+        ...sortProjects(data.projects).map((p) => ({
+          value: p.id,
+          label: p.name,
+          keywords: p.summary ?? "",
+          icon: <ProjectStatusIcon status={p.status} />,
+        })),
+      ];
     case "owner":
       return [
         { value: NONE, label: "No owner", icon: <Building2 className="size-3.5 text-fg-subtle" /> },
@@ -149,6 +163,8 @@ export function propertyValue(kind: PropertyKind, issue: Partial<Item>): string 
       return issue.category_id ?? NONE;
     case "component":
       return issue.component_id ?? NONE;
+    case "project":
+      return issue.project_id ?? NONE;
     case "owner":
       return issue.owner_company_id ?? NONE;
     case "source":
@@ -173,6 +189,8 @@ export function propertyPatch(kind: PropertyKind, value: string): IssuePatch {
       return { category_id: id };
     case "component":
       return { component_id: id };
+    case "project":
+      return { project_id: id };
     case "owner":
       return { owner_company_id: id };
     case "source":
@@ -235,7 +253,7 @@ export function pickerSettings(
     options: propertyOptions(kind, data, issues),
     suggest: kind === "due" ? (query) => propertySuggestions(kind, query) : undefined,
     shortcuts: !typed,
-    width: kind === "parent" ? 380 : kind === "due" ? 300 : undefined,
+    width: kind === "parent" ? 380 : kind === "due" || kind === "project" ? 300 : undefined,
   };
 }
 

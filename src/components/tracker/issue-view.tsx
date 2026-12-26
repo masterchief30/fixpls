@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { format, formatDistanceToNowStrict } from "date-fns";
 import { Popover } from "@base-ui/react/popover";
 import {
@@ -51,12 +51,15 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { DueLabel, dueTitle, dueTone } from "./due-date";
+import { dueTitle, dueTone } from "./due-date";
 import { Avatar, LabelDot, PriorityIcon, ProgressRing, StatusIcon, UnassignedIcon } from "./icons";
-import { Markdown, toggleTaskLine } from "./markdown";
+import { EditableTitle, IconButton, MarkdownEditor, PropRow, useAutosize } from "./editable";
+import { Markdown } from "./markdown";
 import { MarkdownField, type MarkdownFieldControls } from "./markdown-field";
 import { usePicker } from "./picker";
+import { InitiativeIcon, ProjectIcon, ProjectStatusIcon } from "./planning-icons";
 import { useApplyUpdates, usePropertyPicker, type PropertyKind } from "./properties";
+import { IssueLine } from "./issue-line";
 import { PullRequestIcon, PullRequestsSection } from "./pull-requests";
 import { RELATION_STYLE, RelationsSection, useRelationPicker } from "./relations";
 import { toast } from "./toaster";
@@ -70,20 +73,15 @@ interface IssueViewProps {
   onStep: (direction: 1 | -1) => void;
   onDelete: () => void;
   onOpenIssue: (issue: Item) => void;
+  onOpenProject: (id: string) => void;
+  onOpenInitiative: (id: string) => void;
   onCreateSubIssue: () => void;
   /** Archives the issue, or restores it when it's archived. */
   onToggleArchive: () => void;
   /** Label for the close button, e.g. "Back to inbox". */
   closeLabel?: string;
-}
-
-function useAutosize(ref: React.RefObject<HTMLTextAreaElement | null>, value: string | null) {
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    el.style.height = "0px";
-    el.style.height = `${el.scrollHeight}px`;
-  }, [ref, value]);
+  /** Page the first breadcrumb goes back to; the workspace by default. */
+  backTo?: string;
 }
 
 export function IssueView({
@@ -93,9 +91,12 @@ export function IssueView({
   onStep,
   onDelete,
   onOpenIssue,
+  onOpenProject,
+  onOpenInitiative,
   onCreateSubIssue,
   onToggleArchive,
   closeLabel = "Back to issues",
+  backTo,
 }: IssueViewProps) {
   const data = useTracker();
   const { updateIssue, toggleFavorite, setSubscribed } = useTrackerActions();
@@ -130,7 +131,7 @@ export function IssueView({
           className="truncate text-[13px] text-fg-muted hover:text-fg"
           title={`${closeLabel} (Esc)`}
         >
-          {data.workspace.name}
+          {backTo ?? data.workspace.name}
         </button>
         <span className="text-fg-subtle">›</span>
         {parent && (
@@ -261,9 +262,12 @@ export function IssueView({
                 <span className="truncate text-fg">{parent.title}</span>
               </button>
             )}
-            <EditableTitle issue={issue} onSave={(title) => updateIssue(issue.id, { title })} />
-            <DescriptionEditor
-              issue={issue}
+            <EditableTitle title={issue.title} label="Issue title" onSave={(title) => updateIssue(issue.id, { title })} />
+            <MarkdownEditor
+              source={issue.description ?? ""}
+              label="Description"
+              placeholder="Add description…"
+              itemId={issue.id}
               onOpenIssue={onOpenIssue}
               onSave={(description) => updateIssue(issue.id, { description: description || null })}
             />
@@ -271,209 +275,25 @@ export function IssueView({
             <RelationsSection issue={issue} onOpenIssue={onOpenIssue} />
             <PullRequestsSection issue={issue} />
             <div className="mt-6 rounded-lg border border-line px-3 py-2 lg:hidden">
-              <PropertiesPanel issue={issue} onOpenIssue={onOpenIssue} />
+              <PropertiesPanel
+                issue={issue}
+                onOpenIssue={onOpenIssue}
+                onOpenProject={onOpenProject}
+                onOpenInitiative={onOpenInitiative}
+              />
             </div>
             <ActivityFeed issue={issue} onOpenIssue={onOpenIssue} />
           </div>
         </main>
         <aside className="hidden w-[300px] shrink-0 overflow-y-auto border-l border-line px-4 py-4 lg:block">
-          <PropertiesPanel issue={issue} onOpenIssue={onOpenIssue} />
+          <PropertiesPanel
+                issue={issue}
+                onOpenIssue={onOpenIssue}
+                onOpenProject={onOpenProject}
+                onOpenInitiative={onOpenInitiative}
+              />
         </aside>
       </div>
-    </div>
-  );
-}
-
-function IconButton({
-  label,
-  onClick,
-  disabled,
-  buttonRef,
-  children,
-}: {
-  label: string;
-  onClick: () => void;
-  disabled?: boolean;
-  buttonRef?: React.Ref<HTMLButtonElement>;
-  children: ReactNode;
-}) {
-  return (
-    <button
-      ref={buttonRef}
-      type="button"
-      aria-label={label}
-      title={label}
-      onClick={onClick}
-      disabled={disabled}
-      className="flex size-7 items-center justify-center rounded-md text-fg-muted hover:bg-white/[0.05] hover:text-fg disabled:opacity-40 disabled:hover:bg-transparent"
-    >
-      {children}
-    </button>
-  );
-}
-
-function EditableTitle({ issue, onSave }: { issue: Item; onSave: (title: string) => void }) {
-  const [value, setValue] = useState(issue.title);
-  const ref = useRef<HTMLTextAreaElement>(null);
-  useAutosize(ref, value);
-
-  const commit = () => {
-    const next = value.replace(/\s+/g, " ").trim();
-    if (!next) {
-      setValue(issue.title);
-      return;
-    }
-    if (next !== issue.title) onSave(next);
-  };
-
-  return (
-    <textarea
-      ref={ref}
-      value={value}
-      rows={1}
-      onChange={(event) => setValue(event.target.value)}
-      onBlur={commit}
-      onKeyDown={(event) => {
-        if (event.key === "Enter") {
-          event.preventDefault();
-          event.currentTarget.blur();
-        }
-        if (event.key === "Escape") {
-          setValue(issue.title);
-          requestAnimationFrame(() => ref.current?.blur());
-        }
-      }}
-      aria-label="Issue title"
-      placeholder="Issue title"
-      className="w-full resize-none overflow-hidden bg-transparent text-[22px] leading-snug font-semibold text-fg-strong outline-none placeholder:text-fg-subtle sm:text-2xl"
-    />
-  );
-}
-
-/** Shows the description as Markdown; clicking it switches to a Markdown textarea. */
-function DescriptionEditor({
-  issue,
-  onSave,
-  onOpenIssue,
-}: {
-  issue: Item;
-  onSave: (description: string) => void;
-  onOpenIssue: (issue: Item) => void;
-}) {
-  const { prefix } = useTracker();
-  const source = issue.description ?? "";
-  const [draft, setDraft] = useState<string | null>(null);
-  const [uploading, setUploading] = useState(0);
-  const saveWhenUploaded = useRef(false);
-  const editing = draft !== null;
-  const ref = useRef<HTMLTextAreaElement>(null);
-  const controls = useRef<MarkdownFieldControls>(null);
-  const mod = useModKey();
-  useAutosize(ref, draft);
-
-  useEffect(() => {
-    const el = ref.current;
-    if (!editing || !el) return;
-    el.focus();
-    el.setSelectionRange(el.value.length, el.value.length);
-  }, [editing]);
-
-  const save = (value: string) => {
-    const next = value.trim();
-    if (next !== source.trim()) onSave(next);
-    setDraft(null);
-  };
-
-  const commit = () => {
-    if (draft === null) return;
-    // Saving now would store the "Uploading…" placeholders; save once the uploads finish.
-    if (uploading > 0) {
-      saveWhenUploaded.current = true;
-      return;
-    }
-    save(draft);
-  };
-
-  if (editing) {
-    return (
-      <div className="mt-3">
-        <MarkdownField
-          textareaRef={ref}
-          controlsRef={controls}
-          itemId={issue.id}
-          value={draft}
-          rows={3}
-          onValueChange={setDraft}
-          onUploadingChange={setUploading}
-          onUploadsSettled={(value) => {
-            if (!saveWhenUploaded.current) return;
-            saveWhenUploaded.current = false;
-            save(value);
-          }}
-          onFocus={() => {
-            saveWhenUploaded.current = false;
-          }}
-          // Switching windows (or the file chooser opening) keeps the editor open.
-          onBlur={() => document.hasFocus() && commit()}
-          onKeyDown={(event) => {
-            if (event.key === "Escape" || (event.key === "Enter" && (event.metaKey || event.ctrlKey))) {
-              event.preventDefault();
-              event.currentTarget.blur();
-            }
-          }}
-          aria-label="Description"
-          placeholder="Add description…"
-          className="min-h-[90px] w-full resize-none overflow-hidden bg-transparent font-[inherit] text-[15px] leading-[1.65] text-fg outline-none placeholder:text-fg-subtle"
-        />
-        <div className="mt-1 flex items-center gap-2 text-[11.5px] text-fg-subtle">
-          <p className="min-w-0 flex-1" suppressHydrationWarning>
-            Markdown · <span className="text-fg-muted">- [ ]</span> checklist ·{" "}
-            <span className="text-fg-muted">{prefix}-12</span> links an issue · <span className="text-fg-muted">@</span>{" "}
-            mentions · paste or drop files · {mod} B bold · Esc to finish
-          </p>
-          {uploading > 0 && <span className="shrink-0 text-fg-muted">Uploading {uploading}…</span>}
-          <button
-            type="button"
-            aria-label="Attach files"
-            title="Attach files"
-            // Keeps the textarea focused, so the description isn't saved and closed.
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={() => controls.current?.pickFiles()}
-            className="flex size-6 shrink-0 items-center justify-center rounded-md text-fg-muted hover:bg-white/[0.05] hover:text-fg"
-          >
-            <Paperclip className="size-3.5" />
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div
-      onClick={(event) => {
-        if ((event.target as HTMLElement).closest("a, button")) return;
-        if (window.getSelection()?.toString()) return;
-        setDraft(source);
-      }}
-      className="group/description relative mt-3 min-h-[60px] cursor-text"
-    >
-      {source.trim() ? (
-        <Markdown
-          source={source}
-          onOpenIssue={onOpenIssue}
-          onToggleTask={(line) => onSave(toggleTaskLine(source, line))}
-          className="text-[15px] leading-[1.65]"
-        />
-      ) : (
-        <p className="text-[15px] leading-[1.65] text-fg-subtle">Add description…</p>
-      )}
-      <button
-        type="button"
-        onClick={() => setDraft(source)}
-        className="absolute -top-1 right-0 flex h-6 items-center gap-1 rounded-md border border-line-strong bg-panel px-1.5 text-[11.5px] text-fg-muted opacity-0 group-hover/description:opacity-100 hover:text-fg focus-visible:opacity-100 focus-visible:ring-1 focus-visible:ring-brand focus-visible:outline-none pointer-coarse:hidden"
-      >
-        <Pencil className="size-3" /> Edit
-      </button>
     </div>
   );
 }
@@ -580,51 +400,11 @@ function SubIssues({
       {!collapsed && (
         <ul className="overflow-hidden rounded-lg border border-line">
           {children.map((child) => (
-            <SubIssueRow key={child.id} issue={child} onOpen={() => onOpenIssue(child)} />
+            <IssueLine key={child.id} issue={child} onOpen={() => onOpenIssue(child)} />
           ))}
         </ul>
       )}
     </section>
-  );
-}
-
-function SubIssueRow({ issue, onOpen }: { issue: Item; onOpen: () => void }) {
-  const data = useTracker();
-  const openProperty = usePropertyPicker();
-  const assignee = issue.assignee_id ? data.personLabel(issue.assignee_id) : null;
-  return (
-    <li className="group flex h-9 items-center gap-2 border-b border-line px-2 last:border-b-0 hover:bg-white/[0.025]">
-      <button
-        type="button"
-        aria-label={`Change status (${issue.status})`}
-        onClick={(event) => openProperty("status", [issue], event.currentTarget)}
-        className="flex size-6 shrink-0 items-center justify-center rounded hover:bg-white/[0.06]"
-      >
-        <StatusIcon name={issue.status} />
-      </button>
-      <button type="button" onClick={onOpen} className="flex h-full min-w-0 flex-1 items-center gap-2.5 text-left">
-        <span className="w-[52px] shrink-0 text-[12.5px] text-fg-subtle tabular-nums">{issueKey(data.prefix, issue)}</span>
-        <span className={cn("min-w-0 flex-1 truncate text-[13px]", isDoneStatus(issue.status) ? "text-fg-muted" : "text-fg-strong")}>
-          {issue.title}
-        </span>
-        {issue.due_date && <DueLabel issue={issue} className="text-[12px]" />}
-        {(issue.priority ?? 0) > 0 && <PriorityIcon value={issue.priority} />}
-        {assignee ? (
-          <Avatar name={assignee} seed={issue.assignee_id!} size={18} />
-        ) : (
-          <UnassignedIcon size={18} className="opacity-0 group-hover:opacity-100" />
-        )}
-      </button>
-    </li>
-  );
-}
-
-function PropRow({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex min-h-8 items-center gap-2">
-      <span className="w-[88px] shrink-0 text-[12.5px] text-fg-subtle">{label}</span>
-      <div className="min-w-0 flex-1">{children}</div>
-    </div>
   );
 }
 
@@ -642,8 +422,17 @@ function PropButton({ kind, issue, children }: { kind: PropertyKind; issue: Item
   );
 }
 
-function PropertiesPanel({ issue, onOpenIssue }: { issue: Item; onOpenIssue: (issue: Item) => void }) {
+function PropertiesPanel({
+  issue,
+  onOpenIssue,
+  onOpenProject,
+  onOpenInitiative,
+}: Pick<IssueViewProps, "issue" | "onOpenIssue" | "onOpenProject" | "onOpenInitiative">) {
   const data = useTracker();
+  const project = issue.project_id ? data.projectById.get(issue.project_id) : undefined;
+  const initiatives = data.initiatives.filter((initiative) =>
+    data.initiativeItems.some((link) => link.initiative_id === initiative.id && link.item_id === issue.id)
+  );
   const { updateIssue } = useTrackerActions();
   const { pickRelation } = useRelationPicker();
   const category = issue.category_id ? data.categoryById.get(issue.category_id) : undefined;
@@ -707,6 +496,42 @@ function PropertiesPanel({ issue, onOpenIssue }: { issue: Item; onOpenIssue: (is
           <span className={cn("truncate", !component && "text-fg-muted")}>{component?.name ?? "Add component"}</span>
         </PropButton>
       </PropRow>
+      <PropRow label="Project">
+        <div className="flex min-w-0 items-center">
+          <PropButton kind="project" issue={issue}>
+            {project ? <ProjectStatusIcon status={project.status} /> : <ProjectIcon className="text-fg-muted" />}
+            <span className={cn("truncate", !project && "text-fg-muted")}>{project?.name ?? "Add to project"}</span>
+          </PropButton>
+          {project && (
+            <button
+              type="button"
+              aria-label={`Open project ${project.name}`}
+              title="Open project"
+              onClick={() => onOpenProject(project.id)}
+              className="ml-0.5 flex size-6 shrink-0 items-center justify-center rounded text-fg-subtle hover:bg-white/[0.05] hover:text-fg"
+            >
+              <ChevronRight className="size-3.5" />
+            </button>
+          )}
+        </div>
+      </PropRow>
+      {initiatives.length > 0 && (
+        <PropRow label={initiatives.length > 1 ? "Initiatives" : "Initiative"}>
+          <div className="flex min-w-0 flex-col items-start">
+            {initiatives.map((initiative) => (
+              <button
+                key={initiative.id}
+                type="button"
+                onClick={() => onOpenInitiative(initiative.id)}
+                className="-ml-1.5 flex h-7 max-w-full items-center gap-2 rounded-md px-1.5 text-[13px] text-fg hover:bg-white/[0.05]"
+              >
+                <InitiativeIcon className="text-fg-muted" />
+                <span className="truncate">{initiative.name}</span>
+              </button>
+            ))}
+          </div>
+        </PropRow>
+      )}
       <PropRow label="Owner">
         <PropButton kind="owner" issue={issue}>
           <Building2 className="size-3.5 shrink-0 text-fg-muted" />
@@ -857,6 +682,9 @@ function describeActivity(entry: ActivityLog): ReactNode {
       ) : (
         <>made this a sub-issue of {strong(entry.to_value)}</>
       );
+    case "project_change":
+      if (!entry.to_value) return <>removed this from project {strong(from)}</>;
+      return entry.from_value ? <>moved from project {strong(from)} to {strong(to)}</> : <>added this to project {strong(to)}</>;
     case "due_date_change":
       return entry.to_value ? <>set the due date to {strong(formatDue(entry.to_value))}</> : "removed the due date";
     case "archive_change":
@@ -908,6 +736,7 @@ function ActivityIcon({ entry }: { entry: ActivityLog }) {
   if (entry.action_type === "status_change" && entry.to_value) return <StatusIcon name={entry.to_value} size={12} />;
   if (entry.action_type === "due_date_change") return <CalendarDays className="size-3 text-fg-subtle" />;
   if (entry.action_type === "parent_change") return <ListTree className="size-3 text-fg-subtle" />;
+  if (entry.action_type === "project_change") return <ProjectIcon className="size-3 text-fg-subtle" />;
   if (entry.action_type === "archive_change") return <Archive className="size-3 text-fg-subtle" />;
   if (entry.action_type === "pull_request") {
     const state = entry.from_value === "merged" ? "merged" : entry.from_value === "closed" ? "closed" : "open";

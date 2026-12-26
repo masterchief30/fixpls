@@ -27,6 +27,8 @@ export function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenC
         ["Back to list", ["Esc"]],
         ["Inbox", ["G", "N"]],
         ["My issues / All issues", ["G", "M / I"]],
+        ["Projects / Documents", ["G", "P / D"]],
+        ["Initiatives", ["G", "T"]],
       ],
     },
     {
@@ -45,6 +47,7 @@ export function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenC
         ["Assign", ["A"]],
         ["Assign to me", ["I"]],
         ["Change label", ["L"]],
+        ["Add to project", ["Shift", "P"]],
         ["Set due date", ["Shift", "D"]],
         ["Subscribe / unsubscribe", ["Shift", "S"]],
         ["Blocked by / blocking", ["M", "B / X"]],
