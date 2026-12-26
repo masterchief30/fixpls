@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import {
   Archive,
   Boxes,
+  Bot,
   Building2,
   Check,
   ChevronDown,
@@ -45,7 +46,16 @@ import {
 import { Avatar, Kbd, StatusIcon } from "./icons";
 import { useTracker, useTrackerActions } from "./tracker-provider";
 
-export type SettingsDialog = "labels" | "components" | "companies" | "statuses" | "invite" | "members" | "templates" | "github";
+export type SettingsDialog =
+  | "labels"
+  | "components"
+  | "companies"
+  | "statuses"
+  | "invite"
+  | "members"
+  | "templates"
+  | "github"
+  | "api";
 
 /** Sidebar entry for the page that's showing; null while a saved view is open. */
 export type SidebarPage = ViewScope | "inbox" | "archive";
@@ -356,6 +366,7 @@ export function TrackerSidebar({
               onClick={go(() => onSettings("templates"))}
             />
             <NavItem icon={<Users className="size-3.5" />} label="Members" onClick={go(() => onSettings("members"))} />
+            <NavItem icon={<Bot className="size-3.5" />} label="API & agents" onClick={go(() => onSettings("api"))} />
           </nav>
 
           <div className="group/views mt-5 mb-1 flex items-center pr-1 pl-2">

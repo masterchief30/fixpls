@@ -370,7 +370,7 @@ function LastEvent({ integration }: { integration: GithubIntegration }) {
   );
 }
 
-function Step({ number, title, children }: { number: number; title: string; children: ReactNode }) {
+export function Step({ number, title, children }: { number: number; title: string; children: ReactNode }) {
   return (
     <section>
       <h3 className="mb-1.5 flex items-center gap-2 text-[13px] font-medium text-fg-strong">
@@ -384,7 +384,7 @@ function Step({ number, title, children }: { number: number; title: string; chil
   );
 }
 
-function Field({ label, children }: { label: string; children: ReactNode }) {
+export function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex min-h-9 items-center gap-3 px-3 py-1.5">
       <dt className="w-[92px] shrink-0 text-[12px] text-fg-subtle">{label}</dt>
@@ -393,7 +393,7 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function SmallButton({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
+export function SmallButton({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
   return (
     <button
       type="button"
@@ -407,7 +407,7 @@ function SmallButton({ label, onClick, children }: { label: string; onClick: () 
   );
 }
 
-function Notice({ children }: { children: ReactNode }) {
+export function Notice({ children }: { children: ReactNode }) {
   return (
     <p className="mt-2 mb-3 flex items-start gap-2 rounded-lg border border-[#f2994a]/30 bg-[#f2994a]/[0.08] px-3 py-2 text-[12.5px] text-fg-muted">
       <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-[#f2994a]" />
