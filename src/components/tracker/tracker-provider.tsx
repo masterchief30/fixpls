@@ -1220,6 +1220,8 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
         { event: "*", schema: "public", table: "items", filter: `workspace_id=eq.${workspaceId}` },
         () => refetchItems()
       )
+      // Deletes only carry the row's id, so the workspace filter above never matches them.
+      .on("postgres_changes", { event: "DELETE", schema: "public", table: "items" }, () => refetchItems())
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "categories", filter: `workspace_id=eq.${workspaceId}` },
