@@ -235,6 +235,16 @@ function missingMigration(message: string | undefined) {
   return COLUMN_MIGRATIONS.find((entry) => message.includes(entry.column)) ?? null;
 }
 
+function groupByItem<T extends { item_id: string }>(rows: T[]) {
+  const map = new Map<string, T[]>();
+  for (const row of rows) {
+    const list = map.get(row.item_id);
+    if (list) list.push(row);
+    else map.set(row.item_id, [row]);
+  }
+  return map;
+}
+
 function githubError(title: string, message: string) {
   const missing = /(could not find the function|does not exist|schema cache)/i.test(message);
   toast.error(title, missing ? "Run supabase migration 0028_github_links.sql, then try again." : message);
@@ -270,25 +280,15 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
   const [subscriptions, setSubscriptions] = useState<string[]>(init.initialSubscriptions);
   const subscribedIds = useMemo(() => new Set(subscriptions), [subscriptions]);
   const [pullRequests, setPullRequests] = useState<PullRequest[]>(init.initialPullRequests);
-  const pullRequestsByItem = useMemo(() => {
-    const map = new Map<string, PullRequest[]>();
-    for (const pr of pullRequests.slice().sort((a, b) => b.created_at.localeCompare(a.created_at))) {
-      const list = map.get(pr.item_id);
-      if (list) list.push(pr);
-      else map.set(pr.item_id, [pr]);
-    }
-    return map;
-  }, [pullRequests]);
+  const pullRequestsByItem = useMemo(
+    () => groupByItem(pullRequests.slice().sort((a, b) => b.created_at.localeCompare(a.created_at))),
+    [pullRequests]
+  );
   const [githubIssues, setGithubIssues] = useState<GithubIssue[]>(init.initialGithubIssues);
-  const githubIssuesByItem = useMemo(() => {
-    const map = new Map<string, GithubIssue[]>();
-    for (const row of githubIssues.slice().sort((a, b) => a.created_at.localeCompare(b.created_at))) {
-      const list = map.get(row.item_id);
-      if (list) list.push(row);
-      else map.set(row.item_id, [row]);
-    }
-    return map;
-  }, [githubIssues]);
+  const githubIssuesByItem = useMemo(
+    () => groupByItem(githubIssues.slice().sort((a, b) => a.created_at.localeCompare(b.created_at))),
+    [githubIssues]
+  );
   const currentUserId = init.currentUser.id;
 
   const [memberRows, setMemberRows] = useState<Member[]>(init.initialMembers);
@@ -1289,6 +1289,8 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
         { event: "*", schema: "public", table: "pull_requests", filter: `workspace_id=eq.${workspaceId}` },
         () => refetchPullRequests()
       )
+      // Deletes carry only the row's id, so they never match the filter above.
+      .on("postgres_changes", { event: "DELETE", schema: "public", table: "pull_requests" }, () => refetchPullRequests())
       .subscribe();
     return () => {
       supabase.removeChannel(channel);
@@ -1304,6 +1306,8 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
         { event: "*", schema: "public", table: "github_issues", filter: `workspace_id=eq.${workspaceId}` },
         () => refetchGithubIssues()
       )
+      // Deletes carry only the row's id, so they never match the filter above.
+      .on("postgres_changes", { event: "DELETE", schema: "public", table: "github_issues" }, () => refetchGithubIssues())
       .subscribe();
     return () => {
       supabase.removeChannel(channel);

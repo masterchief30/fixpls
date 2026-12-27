@@ -15,6 +15,16 @@ ALTER TABLE public.pull_requests
 -- requests as background ("From PR 12"), so those links never change the issue's status.
 ALTER TABLE public.pull_requests ADD COLUMN IF NOT EXISTS moves_status boolean NOT NULL DEFAULT true;
 
+-- GitHub ignores case in repository names, so one issue can't have the same pull request in two spellings.
+DELETE FROM public.pull_requests a
+USING public.pull_requests b
+WHERE a.item_id = b.item_id
+  AND a.number = b.number
+  AND lower(a.repository) = lower(b.repository)
+  AND (a.updated_at, a.id) < (b.updated_at, b.id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_pull_requests_item_repository_number
+  ON public.pull_requests (item_id, lower(repository), number);
+
 -- ---------------------------------------------------------------------------
 -- GitHub issues linked to issues, to find the way back once the work is done
 -- ---------------------------------------------------------------------------
@@ -26,10 +36,11 @@ CREATE TABLE IF NOT EXISTS public.github_issues (
   repository text NOT NULL,
   number integer NOT NULL,
   url text NOT NULL,
-  created_at timestamptz NOT NULL DEFAULT NOW(),
-  UNIQUE (item_id, repository, number)
+  created_at timestamptz NOT NULL DEFAULT NOW()
 );
 
+CREATE UNIQUE INDEX IF NOT EXISTS idx_github_issues_item_repository_number
+  ON public.github_issues (item_id, lower(repository), number);
 CREATE INDEX IF NOT EXISTS idx_github_issues_workspace_id ON public.github_issues(workspace_id);
 
 ALTER TABLE public.github_issues ENABLE ROW LEVEL SECURITY;
@@ -44,14 +55,14 @@ CREATE POLICY "GitHub issues viewable by workspace members"
 -- What people unlinked, so neither the webhook nor the description links it again
 -- ---------------------------------------------------------------------------
 
--- Pull requests and issues share one numbering in a repository, so this covers both.
 CREATE TABLE IF NOT EXISTS public.github_unlinks (
   item_id uuid NOT NULL REFERENCES public.items(id) ON DELETE CASCADE,
+  kind text NOT NULL CHECK (kind IN ('pull_request', 'issue')),
   -- Lower case: GitHub ignores case in repository names.
   repository text NOT NULL,
   number integer NOT NULL,
   created_at timestamptz NOT NULL DEFAULT NOW(),
-  PRIMARY KEY (item_id, repository, number)
+  PRIMARY KEY (item_id, kind, repository, number)
 );
 
 -- No policies: only the functions below and the webhook use it.
@@ -93,7 +104,7 @@ ALTER TABLE public.activity_log
 -- Linking
 -- ---------------------------------------------------------------------------
 
--- Adds one link and returns whether it's new. Not callable by clients: it checks no permissions.
+-- Adds one link and returns whether that changed anything. Not callable by clients: it checks no permissions.
 CREATE OR REPLACE FUNCTION public.add_github_link(
   p_workspace_id uuid,
   p_item_id uuid,
@@ -111,12 +122,6 @@ DECLARE
   v_added integer;
 BEGIN
   IF p_kind = 'issue' THEN
-    IF EXISTS (
-      SELECT 1 FROM public.github_issues
-      WHERE item_id = p_item_id AND lower(repository) = lower(p_repository) AND number = p_number
-    ) THEN
-      RETURN false;
-    END IF;
     INSERT INTO public.github_issues (workspace_id, item_id, repository, number, url)
     VALUES (p_workspace_id, p_item_id, p_repository, p_number,
       'https://github.com/' || p_repository || '/issues/' || p_number)
@@ -125,11 +130,13 @@ BEGIN
     RETURN v_added > 0;
   END IF;
 
-  IF EXISTS (
-    SELECT 1 FROM public.pull_requests
-    WHERE item_id = p_item_id AND lower(repository) = lower(p_repository) AND number = p_number
-  ) THEN
-    RETURN false;
+  -- Linking by hand what the description already linked lets it move the issue from now on.
+  IF p_moves_status THEN
+    UPDATE public.pull_requests SET moves_status = true, closes = true
+    WHERE item_id = p_item_id AND lower(repository) = lower(p_repository) AND number = p_number AND NOT moves_status;
+    IF FOUND THEN
+      RETURN true;
+    END IF;
   END IF;
 
   -- Another issue may already have this pull request with its title and state.
@@ -184,7 +191,7 @@ BEGIN
   END IF;
 
   DELETE FROM public.github_unlinks
-  WHERE item_id = p_item_id AND repository = lower(p_repository) AND number = p_number;
+  WHERE item_id = p_item_id AND kind = p_kind AND repository = lower(p_repository) AND number = p_number;
 
   IF NOT public.add_github_link(v_workspace, p_item_id, p_kind, p_repository, p_number, true) THEN
     RETURN false;
@@ -219,8 +226,8 @@ BEGIN
     RETURN false;
   END IF;
 
-  INSERT INTO public.github_unlinks (item_id, repository, number)
-  VALUES (v_item, lower(v_repository), v_number)
+  INSERT INTO public.github_unlinks (item_id, kind, repository, number)
+  VALUES (v_item, CASE p_kind WHEN 'issue' THEN 'issue' ELSE 'pull_request' END, lower(v_repository), v_number)
   ON CONFLICT DO NOTHING;
   INSERT INTO public.activity_log (item_id, user_id, action_type, from_value, to_value)
   VALUES (v_item, auth.uid(), CASE p_kind WHEN 'issue' THEN 'github_issue' ELSE 'pull_request' END,
@@ -278,7 +285,7 @@ BEGIN
     )
     AND NOT EXISTS (
       SELECT 1 FROM public.github_unlinks u
-      WHERE u.item_id = NEW.id AND u.repository = lower(l.repository) AND u.number = l.number
+      WHERE u.item_id = NEW.id AND u.kind = l.kind AND u.repository = lower(l.repository) AND u.number = l.number
     )
   LOOP
     IF public.add_github_link(NEW.workspace_id, NEW.id, v_link.kind, v_link.repository, v_link.number, false) THEN
@@ -355,7 +362,7 @@ BEGIN
 
     IF NOT v_linked AND EXISTS (
       SELECT 1 FROM public.github_unlinks
-      WHERE item_id = v_item AND repository = lower(v_repository) AND number = v_number
+      WHERE item_id = v_item AND kind = 'pull_request' AND repository = lower(v_repository) AND number = v_number
     ) THEN
       CONTINUE;
     END IF;
@@ -424,7 +431,7 @@ BEGIN
   WHERE i.description ILIKE '%github.com/%'
     AND NOT EXISTS (
       SELECT 1 FROM public.github_unlinks u
-      WHERE u.item_id = i.id AND u.repository = lower(l.repository) AND u.number = l.number
+      WHERE u.item_id = i.id AND u.kind = l.kind AND u.repository = lower(l.repository) AND u.number = l.number
     );
 END;
 $$;

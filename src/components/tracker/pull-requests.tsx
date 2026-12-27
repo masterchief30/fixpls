@@ -181,12 +181,15 @@ function LinkInput({ issue, onDone }: { issue: Item; onDone: () => void }) {
   );
 }
 
-/** Pull request chip for list rows and board cards: the open one if there is one, else the newest. */
+/** Pull request chip for list rows and board cards: the open one if there is one, else the newest with a known state. */
 export function PullRequestChip({ issue }: { issue: Item }) {
   const data = useTracker();
   const pullRequests = data.pullRequestsByItem.get(issue.id);
   if (!pullRequests?.length) return null;
-  const shown = pullRequests.find((pr) => pr.state === "open" || pr.state === "draft") ?? pullRequests[0];
+  const shown =
+    pullRequests.find((pr) => pr.state === "open" || pr.state === "draft") ??
+    pullRequests.find((pr) => pr.state !== "unknown") ??
+    pullRequests[0];
   return (
     <span
       title={pullRequests.map((pr) => `${pullRequestRef(pr)} ${pr.title} (${PULL_REQUEST_STATE[pr.state].label})`).join("\n")}
