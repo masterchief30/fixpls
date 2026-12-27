@@ -9,14 +9,32 @@ export function pullRequestState(pr: { state?: string; draft?: boolean; merged?:
   return pr.draft ? ("draft" as const) : ("open" as const);
 }
 
+export type GithubLinkKind = "pull_request" | "issue";
+
+export interface GithubLink {
+  kind: GithubLinkKind;
+  repository: string;
+  number: number;
+}
+
+/** The pull request or issue a GitHub address points at, or null. Tabs and anchors are fine: ".../pull/12/files". */
+export function parseGithubLink(text: string): GithubLink | null {
+  const match = text
+    .trim()
+    .match(/^(?:https?:\/\/)?(?:www\.)?github\.com\/([\w.-]+\/[\w.-]+)\/(pull|issues)\/([1-9]\d{0,8})(?:[/?#]\S*)?$/i);
+  if (!match) return null;
+  return { kind: match[2].toLowerCase() === "pull" ? "pull_request" : "issue", repository: match[1], number: Number(match[3]) };
+}
+
+/** "owner/repo#12" for a pull request or issue. */
 export function pullRequestRef(pr: Pick<PullRequest, "repository" | "number">) {
   return `${pr.repository}#${pr.number}`;
 }
 
 /** "owner/repo#12" (as stored in activity entries) → its GitHub URL. */
-export function pullRequestUrlFromRef(ref: string) {
+export function githubUrlFromRef(ref: string, kind: GithubLinkKind) {
   const match = ref.match(/^([\w.-]+\/[\w.-]+)#(\d+)$/);
-  return match ? `https://github.com/${match[1]}/pull/${match[2]}` : null;
+  return match ? `https://github.com/${match[1]}/${kind === "issue" ? "issues" : "pull"}/${match[2]}` : null;
 }
 
 const CLOSING_WORDS = "close[sd]?|fix(?:e[sd])?|resolve[sd]?|complete[sd]?";

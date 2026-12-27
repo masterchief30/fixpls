@@ -405,6 +405,7 @@ function seed() {
     repository: "drawden/app",
     url: `https://github.com/drawden/app/pull/${pr.number}`,
     closes: true,
+    moves_status: true,
     merged_at: null,
     ...pr,
   });
@@ -438,6 +439,17 @@ function seed() {
       created_at: ago(70),
       updated_at: ago(50),
     }),
+  ]);
+  setTable("github_issues", [
+    {
+      id: sid(910),
+      workspace_id: wsId,
+      item_id: sid(100),
+      repository: "drawden/app",
+      number: 31,
+      url: "https://github.com/drawden/app/issues/31",
+      created_at: ago(5),
+    },
   ]);
   setTable("item_subscriptions", [
     ...[100, 102, 106, 114].map((n) => ({ item_id: sid(n), user_id: DEMO_USER_ID, workspace_id: wsId, created_at: ago(30) })),
@@ -1020,6 +1032,51 @@ class MockClient {
         },
       ]);
       return Promise.resolve({ data: { status: "added", user_id: profile.id }, error: null });
+    }
+
+    if (fn === "link_github") {
+      const { p_item_id: itemId, p_kind: kind, p_repository: repository, p_number: number } = params ?? {};
+      const table = kind === "issue" ? "github_issues" : "pull_requests";
+      const same = (row: Record<string, unknown>) =>
+        String(row.repository).toLowerCase() === String(repository).toLowerCase() && row.number === number;
+      const rows = getTable(table);
+      if (rows.some((row) => row.item_id === itemId && same(row))) return Promise.resolve({ data: false, error: null });
+      const now = new Date().toISOString();
+      const link = {
+        id: uuidv4(),
+        workspace_id: getTable("items").find((item) => item.id === itemId)?.workspace_id,
+        item_id: itemId,
+        repository,
+        number,
+        created_at: now,
+      };
+      setTable(table, [
+        ...rows,
+        kind === "issue"
+          ? { ...link, url: `https://github.com/${repository}/issues/${number}` }
+          : {
+              title: `Pull request #${number}`,
+              url: `https://github.com/${repository}/pull/${number}`,
+              state: "unknown",
+              branch: null,
+              author: null,
+              merged_at: null,
+              updated_at: now,
+              ...rows.find(same),
+              ...link,
+              closes: true,
+              moves_status: true,
+            },
+      ]);
+      return Promise.resolve({ data: true, error: null });
+    }
+
+    if (fn === "unlink_github") {
+      const table = params?.p_kind === "issue" ? "github_issues" : "pull_requests";
+      const rows = getTable(table);
+      const left = rows.filter((row) => row.id !== params?.p_id);
+      setTable(table, left);
+      return Promise.resolve({ data: left.length < rows.length, error: null });
     }
 
     if (fn === "workspace_member_sign_ins") {

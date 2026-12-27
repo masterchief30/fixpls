@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { pullRequestRef, type GithubLink, type GithubLinkKind } from "@/lib/github";
 import { createClient } from "@/lib/supabase/client";
 import {
   DEFAULT_ITEM_STATUSES,
@@ -15,6 +16,7 @@ import {
   type ItemRelation,
   type Notification,
   type Profile,
+  type GithubIssue,
   type PullRequest,
   type Status,
   type WorkspaceMember,
@@ -122,6 +124,7 @@ export interface TrackerInit extends PlanningInit {
   initialTemplates: IssueTemplate[];
   initialSubscriptions: string[];
   initialPullRequests: PullRequest[];
+  initialGithubIssues: GithubIssue[];
 }
 
 export interface TrackerData extends PlanningData {
@@ -159,6 +162,8 @@ export interface TrackerData extends PlanningData {
   subscribedIds: Set<string>;
   /** Linked GitHub pull requests per issue id, newest first. */
   pullRequestsByItem: Map<string, PullRequest[]>;
+  /** Linked GitHub issues per issue id, oldest first. */
+  githubIssuesByItem: Map<string, GithubIssue[]>;
 }
 
 export interface IssueUpdate {
@@ -181,7 +186,8 @@ export interface TrackerActions extends PlanningActions {
   /** Adds "itemId <kind> otherId" for each of `itemIds`. */
   addRelation: (kind: RelationKind, itemIds: string[], otherId: string) => Promise<boolean>;
   removeRelation: (relation: ItemRelation) => Promise<boolean>;
-  unlinkPullRequest: (pullRequest: PullRequest) => Promise<boolean>;
+  linkGithub: (itemId: string, link: GithubLink) => Promise<boolean>;
+  unlinkGithub: (kind: GithubLinkKind, id: string) => Promise<boolean>;
   markNotificationsRead: (ids: string[], read: boolean) => Promise<void>;
   deleteNotifications: (ids: string[]) => Promise<void>;
   toggleFavorite: (itemId: string) => Promise<boolean>;
@@ -229,6 +235,21 @@ function missingMigration(message: string | undefined) {
   return COLUMN_MIGRATIONS.find((entry) => message.includes(entry.column)) ?? null;
 }
 
+function groupByItem<T extends { item_id: string }>(rows: T[]) {
+  const map = new Map<string, T[]>();
+  for (const row of rows) {
+    const list = map.get(row.item_id);
+    if (list) list.push(row);
+    else map.set(row.item_id, [row]);
+  }
+  return map;
+}
+
+function githubError(title: string, message: string) {
+  const missing = /(could not find the function|does not exist|schema cache)/i.test(message);
+  toast.error(title, missing ? "Run supabase migration 0028_github_links.sql, then try again." : message);
+}
+
 const MIGRATION_0017 = "0017_inbox_relations_attachments.sql";
 
 /** Error toast that points at migration 0017 when its tables or bucket don't exist yet. */
@@ -259,15 +280,15 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
   const [subscriptions, setSubscriptions] = useState<string[]>(init.initialSubscriptions);
   const subscribedIds = useMemo(() => new Set(subscriptions), [subscriptions]);
   const [pullRequests, setPullRequests] = useState<PullRequest[]>(init.initialPullRequests);
-  const pullRequestsByItem = useMemo(() => {
-    const map = new Map<string, PullRequest[]>();
-    for (const pr of pullRequests.slice().sort((a, b) => b.created_at.localeCompare(a.created_at))) {
-      const list = map.get(pr.item_id);
-      if (list) list.push(pr);
-      else map.set(pr.item_id, [pr]);
-    }
-    return map;
-  }, [pullRequests]);
+  const pullRequestsByItem = useMemo(
+    () => groupByItem(pullRequests.slice().sort((a, b) => b.created_at.localeCompare(a.created_at))),
+    [pullRequests]
+  );
+  const [githubIssues, setGithubIssues] = useState<GithubIssue[]>(init.initialGithubIssues);
+  const githubIssuesByItem = useMemo(
+    () => groupByItem(githubIssues.slice().sort((a, b) => a.created_at.localeCompare(b.created_at))),
+    [githubIssues]
+  );
   const currentUserId = init.currentUser.id;
 
   const [memberRows, setMemberRows] = useState<Member[]>(init.initialMembers);
@@ -409,6 +430,7 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
       templates,
       subscribedIds,
       pullRequestsByItem,
+      githubIssuesByItem,
     }),
     [
       planning,
@@ -420,6 +442,7 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
       templates,
       subscribedIds,
       pullRequestsByItem,
+      githubIssuesByItem,
       init.workspace,
       init.workspaces,
       init.currentUser,
@@ -524,6 +547,11 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
   const refetchPullRequests = useCallback(async () => {
     const { data: rows, error } = await supabase.from("pull_requests").select("*").eq("workspace_id", workspaceId);
     if (!error && rows) setPullRequests(rows as PullRequest[]);
+  }, [supabase, workspaceId]);
+
+  const refetchGithubIssues = useCallback(async () => {
+    const { data: rows, error } = await supabase.from("github_issues").select("*").eq("workspace_id", workspaceId);
+    if (!error && rows) setGithubIssues(rows as GithubIssue[]);
   }, [supabase, workspaceId]);
 
   const refetchNotifications = useCallback(async () => {
@@ -1044,18 +1072,38 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
     [supabase, logRelation, refetchRelations]
   );
 
-  const unlinkPullRequest = useCallback(
-    async (pullRequest: PullRequest) => {
-      setPullRequests((previous) => previous.filter((pr) => pr.id !== pullRequest.id));
-      const { data: rows, error } = await supabase.from("pull_requests").delete().eq("id", pullRequest.id).select("id");
-      if (error || !rows?.length) {
-        toast.error("Couldn't unlink the pull request", error?.message ?? "It may already have been unlinked.");
-        await refetchPullRequests();
+  const linkGithub = useCallback(
+    async (itemId: string, link: GithubLink) => {
+      const { data: added, error } = await supabase.rpc("link_github", {
+        p_item_id: itemId,
+        p_kind: link.kind,
+        p_repository: link.repository,
+        p_number: link.number,
+      });
+      if (error) {
+        githubError(`Couldn't link ${pullRequestRef(link)}`, error.message);
+        return false;
+      }
+      await (link.kind === "issue" ? refetchGithubIssues() : refetchPullRequests());
+      if (!added) toast(`${pullRequestRef(link)} is already linked`);
+      return true;
+    },
+    [supabase, refetchPullRequests, refetchGithubIssues]
+  );
+
+  const unlinkGithub = useCallback(
+    async (kind: GithubLinkKind, id: string) => {
+      if (kind === "issue") setGithubIssues((previous) => previous.filter((row) => row.id !== id));
+      else setPullRequests((previous) => previous.filter((row) => row.id !== id));
+      const { data: removed, error } = await supabase.rpc("unlink_github", { p_kind: kind, p_id: id });
+      if (error || !removed) {
+        githubError("Couldn't unlink it", error?.message ?? "It may already have been unlinked.");
+        await (kind === "issue" ? refetchGithubIssues() : refetchPullRequests());
         return false;
       }
       return true;
     },
-    [supabase, refetchPullRequests]
+    [supabase, refetchPullRequests, refetchGithubIssues]
   );
 
   const markNotificationsRead = useCallback(
@@ -1241,11 +1289,30 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
         { event: "*", schema: "public", table: "pull_requests", filter: `workspace_id=eq.${workspaceId}` },
         () => refetchPullRequests()
       )
+      // Deletes carry only the row's id, so they never match the filter above.
+      .on("postgres_changes", { event: "DELETE", schema: "public", table: "pull_requests" }, () => refetchPullRequests())
       .subscribe();
     return () => {
       supabase.removeChannel(channel);
     };
   }, [supabase, workspaceId, refetchPullRequests]);
+
+  // Its own channel too, for a database without migration 0028.
+  useEffect(() => {
+    const channel = supabase
+      .channel(`tracker-github-issues-${workspaceId}`)
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "github_issues", filter: `workspace_id=eq.${workspaceId}` },
+        () => refetchGithubIssues()
+      )
+      // Deletes carry only the row's id, so they never match the filter above.
+      .on("postgres_changes", { event: "DELETE", schema: "public", table: "github_issues" }, () => refetchGithubIssues())
+      .subscribe();
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [supabase, workspaceId, refetchGithubIssues]);
 
   useEffect(() => {
     const channel = supabase
@@ -1319,7 +1386,8 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
       setSubscribed,
       addRelation,
       removeRelation,
-      unlinkPullRequest,
+      linkGithub,
+      unlinkGithub,
       markNotificationsRead,
       deleteNotifications,
       toggleFavorite,
@@ -1349,7 +1417,8 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
       setSubscribed,
       addRelation,
       removeRelation,
-      unlinkPullRequest,
+      linkGithub,
+      unlinkGithub,
       markNotificationsRead,
       deleteNotifications,
       toggleFavorite,

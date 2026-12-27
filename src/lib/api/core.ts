@@ -18,6 +18,7 @@ import {
   type ItemRelation,
   type Profile,
   type Project,
+  type GithubIssue,
   type PullRequest,
 } from "@/lib/types";
 
@@ -394,10 +395,11 @@ export function summarize(ws: Workspace, item: Item, parents: Map<string, ItemBr
 
 export async function describeIssue(ctx: ToolContext, ws: Workspace, item: Item, withComments = true) {
   const db = ctx.supabase;
-  const [children, relations, pulls, comments] = await Promise.all([
+  const [children, relations, pulls, githubIssues, comments] = await Promise.all([
     db.from("items").select("id, item_number, title, status").eq("parent_id", item.id).order("item_number"),
     db.from("item_relations").select("*").or(`item_id.eq.${item.id},related_item_id.eq.${item.id}`),
     db.from("pull_requests").select("*").eq("item_id", item.id).order("created_at"),
+    db.from("github_issues").select("*").eq("item_id", item.id).order("created_at"),
     withComments
       ? db.from("comments").select("*").eq("item_id", item.id).order("created_at")
       : Promise.resolve({ data: [], error: null }),
@@ -434,6 +436,11 @@ export async function describeIssue(ctx: ToolContext, ws: Workspace, item: Item,
       title: pr.title,
       state: pr.state,
       url: pr.url,
+    })),
+    github_issues: ((githubIssues.data ?? []) as GithubIssue[]).map((row) => ({
+      repository: row.repository,
+      number: row.number,
+      url: row.url,
     })),
     comments: ((comments.data ?? []) as Comment[]).map((comment) => ({
       id: comment.id,

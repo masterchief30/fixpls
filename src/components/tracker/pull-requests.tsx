@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
-import { ChevronRight, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, X } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { CircleDot, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, Plus, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { pullRequestRef, type PullRequestState } from "@/lib/github";
+import { parseGithubLink, pullRequestRef, type PullRequestState } from "@/lib/github";
 import type { Item, PullRequest } from "@/lib/types";
 import { useTracker, useTrackerActions } from "./tracker-provider";
 
@@ -12,6 +12,7 @@ export const PULL_REQUEST_STATE: Record<PullRequestState, { label: string; color
   draft: { label: "Draft", color: "#8a8f98", icon: GitPullRequestDraft },
   merged: { label: "Merged", color: "#a371f7", icon: GitMerge },
   closed: { label: "Closed", color: "#eb5757", icon: GitPullRequestClosed },
+  unknown: { label: "No status yet", color: "#8a8f98", icon: GitPullRequest },
 };
 
 export function PullRequestIcon({ state, className }: { state: PullRequestState; className?: string }) {
@@ -21,87 +22,174 @@ export function PullRequestIcon({ state, className }: { state: PullRequestState;
 
 function describe(pr: PullRequest) {
   const parts = [pullRequestRef(pr), pr.author && `by ${pr.author}`, pr.branch && `from ${pr.branch}`].filter(Boolean);
+  const status = pr.state === "unknown" ? "Its status shows after its next update on GitHub." : PULL_REQUEST_STATE[pr.state].label;
   const effect = pr.closes ? "Merging it completes this issue." : "Linked only: merging it won't complete this issue.";
-  return `${parts.join(" ")}\n${effect}`;
+  return `${parts.join(" ")}\n${status}\n${effect}`;
 }
 
-export function PullRequestsSection({ issue }: { issue: Item }) {
+/** One linked pull request or GitHub issue: opens on GitHub, with a button to unlink it. */
+function GithubRow({
+  url,
+  tooltip,
+  icon,
+  label,
+  detail,
+  name,
+  onUnlink,
+}: {
+  url: string;
+  tooltip: string;
+  icon: ReactNode;
+  label: string;
+  detail?: string;
+  name: string;
+  onUnlink: () => void;
+}) {
+  return (
+    <li className="group -mx-1.5 flex h-7 items-center rounded-md pr-0.5 hover:bg-white/[0.05]">
+      <a
+        href={url}
+        target="_blank"
+        rel="noreferrer"
+        title={tooltip}
+        className="flex h-full min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 text-[13px] text-fg focus-visible:ring-1 focus-visible:ring-brand focus-visible:outline-none"
+      >
+        {icon}
+        <span className="min-w-0 truncate">{label}</span>
+        {detail && <span className="shrink-0 text-[12px] text-fg-subtle tabular-nums">{detail}</span>}
+      </a>
+      <button
+        type="button"
+        aria-label={`Unlink ${name}`}
+        title="Unlink"
+        onClick={onUnlink}
+        className="flex size-6 shrink-0 items-center justify-center rounded text-fg-subtle opacity-0 group-hover:opacity-100 hover:bg-white/[0.06] hover:text-fg focus-visible:opacity-100 pointer-coarse:opacity-100"
+      >
+        <X className="size-3.5" />
+      </button>
+    </li>
+  );
+}
+
+function repositoryName(repository: string) {
+  return repository.split("/").pop();
+}
+
+/** Sidebar section with the issue's pull requests and GitHub issues, where they're linked and unlinked. */
+export function GithubSection({ issue }: { issue: Item }) {
   const data = useTracker();
-  const { unlinkPullRequest } = useTrackerActions();
-  const [collapsed, setCollapsed] = useState(false);
+  const { unlinkGithub } = useTrackerActions();
+  const [adding, setAdding] = useState(false);
   const pullRequests = data.pullRequestsByItem.get(issue.id) ?? [];
-  if (pullRequests.length === 0) return null;
+  const githubIssues = data.githubIssuesByItem.get(issue.id) ?? [];
 
   return (
-    <section className="mt-8">
-      <div className="mb-1.5 flex h-8 items-center gap-2">
+    <section aria-label="GitHub" className="col-span-full mt-4 border-t border-line pt-4">
+      <h3 className="mb-1 text-[12px] font-medium text-fg-subtle">GitHub</h3>
+      <ul>
+        {pullRequests.map((pr) => (
+          <GithubRow
+            key={pr.id}
+            url={pr.url}
+            tooltip={describe(pr)}
+            icon={<PullRequestIcon state={pr.state} />}
+            // Until GitHub reports on it, there's no title to show.
+            label={pr.state === "unknown" ? `${repositoryName(pr.repository)}#${pr.number}` : pr.title}
+            detail={pr.state === "unknown" ? undefined : `#${pr.number}`}
+            name={`pull request ${pullRequestRef(pr)}`}
+            onUnlink={() => void unlinkGithub("pull_request", pr.id)}
+          />
+        ))}
+        {githubIssues.map((row) => (
+          <GithubRow
+            key={row.id}
+            url={row.url}
+            tooltip={`GitHub issue ${pullRequestRef(row)}`}
+            icon={<CircleDot className="size-3.5 shrink-0 text-fg-muted" />}
+            label={`${repositoryName(row.repository)}#${row.number}`}
+            name={`GitHub issue ${pullRequestRef(row)}`}
+            onUnlink={() => void unlinkGithub("issue", row.id)}
+          />
+        ))}
+      </ul>
+      {adding ? (
+        <LinkInput issue={issue} onDone={() => setAdding(false)} />
+      ) : (
         <button
           type="button"
-          onClick={() => setCollapsed((c) => !c)}
-          aria-expanded={!collapsed}
-          className="-ml-1.5 flex h-7 items-center gap-1.5 rounded-md px-1.5 text-[13px] font-medium text-fg-strong hover:bg-white/[0.04]"
+          onClick={() => setAdding(true)}
+          className="-ml-1.5 flex h-7 max-w-full items-center gap-2 rounded-md px-1.5 text-[13px] text-fg-muted hover:bg-white/[0.05] hover:text-fg focus-visible:ring-1 focus-visible:ring-brand focus-visible:outline-none"
         >
-          <ChevronRight className={cn("size-3.5 text-fg-subtle transition-transform", !collapsed && "rotate-90")} />
-          Pull requests
+          <Plus className="size-3.5 shrink-0" />
+          <span className="truncate">Link pull request or issue</span>
         </button>
-        <span className="text-[12px] text-fg-subtle tabular-nums">{pullRequests.length}</span>
-      </div>
-      {!collapsed && (
-        <ul className="overflow-hidden rounded-lg border border-line">
-          {pullRequests.map((pr) => {
-            const state = PULL_REQUEST_STATE[pr.state];
-            return (
-              <li
-                key={pr.id}
-                className="group flex h-9 items-center gap-2 border-b border-line px-2 last:border-b-0 hover:bg-white/[0.025]"
-              >
-                <a
-                  href={pr.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  title={describe(pr)}
-                  className="flex h-full min-w-0 flex-1 items-center gap-2.5 text-left"
-                >
-                  <PullRequestIcon state={pr.state} />
-                  <span
-                    className={cn(
-                      "min-w-0 flex-1 truncate text-[13px]",
-                      pr.state === "open" || pr.state === "draft" ? "text-fg-strong" : "text-fg-muted"
-                    )}
-                  >
-                    {pr.title}
-                  </span>
-                  <span className="hidden shrink-0 text-[12px] text-fg-subtle tabular-nums sm:inline">
-                    {pr.repository.split("/").pop()}#{pr.number}
-                  </span>
-                  <span className="w-[50px] shrink-0 text-right text-[12px]" style={{ color: state.color }}>
-                    {state.label}
-                  </span>
-                </a>
-                <button
-                  type="button"
-                  aria-label={`Unlink pull request ${pullRequestRef(pr)}`}
-                  title="Unlink pull request"
-                  onClick={() => void unlinkPullRequest(pr)}
-                  className="flex size-6 shrink-0 items-center justify-center rounded text-fg-subtle opacity-0 group-hover:opacity-100 hover:bg-white/[0.06] hover:text-fg focus-visible:opacity-100 pointer-coarse:opacity-100"
-                >
-                  <X className="size-3.5" />
-                </button>
-              </li>
-            );
-          })}
-        </ul>
       )}
     </section>
   );
 }
 
-/** Pull request chip for list rows and board cards: the open one if there is one, else the newest. */
+function LinkInput({ issue, onDone }: { issue: Item; onDone: () => void }) {
+  const { linkGithub } = useTrackerActions();
+  const [value, setValue] = useState("");
+  const [invalid, setInvalid] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const submit = async () => {
+    const link = parseGithubLink(value);
+    if (!link) {
+      setInvalid(true);
+      return;
+    }
+    setBusy(true);
+    const linked = await linkGithub(issue.id, link);
+    setBusy(false);
+    if (linked) onDone();
+  };
+
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!busy) void submit();
+      }}
+    >
+      <input
+        autoFocus
+        aria-label="GitHub link"
+        aria-invalid={invalid}
+        value={value}
+        readOnly={busy}
+        placeholder="Paste a GitHub link, then Enter"
+        onChange={(event) => {
+          setValue(event.target.value);
+          setInvalid(false);
+        }}
+        onBlur={() => !value.trim() && onDone()}
+        onKeyDown={(event) => {
+          if (event.key !== "Escape") return;
+          event.stopPropagation();
+          onDone();
+        }}
+        className="-mx-1.5 h-7 w-[calc(100%+0.75rem)] rounded-md bg-white/[0.05] px-1.5 text-[13px] text-fg outline-none placeholder:text-fg-muted focus-visible:ring-1 focus-visible:ring-brand"
+      />
+      {invalid && (
+        <p role="alert" className="mt-1 text-[12px] text-[#eb5757]">
+          Use the address of a pull request or issue, like github.com/owner/repo/pull/12.
+        </p>
+      )}
+    </form>
+  );
+}
+
+/** Pull request chip for list rows and board cards: the open one if there is one, else the newest with a known state. */
 export function PullRequestChip({ issue }: { issue: Item }) {
   const data = useTracker();
   const pullRequests = data.pullRequestsByItem.get(issue.id);
   if (!pullRequests?.length) return null;
-  const shown = pullRequests.find((pr) => pr.state === "open" || pr.state === "draft") ?? pullRequests[0];
+  const shown =
+    pullRequests.find((pr) => pr.state === "open" || pr.state === "draft") ??
+    pullRequests.find((pr) => pr.state !== "unknown") ??
+    pullRequests[0];
   return (
     <span
       title={pullRequests.map((pr) => `${pullRequestRef(pr)} ${pr.title} (${PULL_REQUEST_STATE[pr.state].label})`).join("\n")}

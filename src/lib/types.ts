@@ -27,6 +27,7 @@ export type IssueTemplate = Database["public"]["Tables"]["issue_templates"]["Row
 export type Attachment = Database["public"]["Tables"]["attachments"]["Row"];
 export type GithubIntegration = Database["public"]["Tables"]["github_integrations"]["Row"];
 export type PullRequest = Database["public"]["Tables"]["pull_requests"]["Row"];
+export type GithubIssue = Database["public"]["Tables"]["github_issues"]["Row"];
 export type ApiToken = Database["public"]["Tables"]["api_tokens"]["Row"];
 export type Project = Database["public"]["Tables"]["projects"]["Row"];
 export type ProjectContributor = Database["public"]["Tables"]["project_contributors"]["Row"];

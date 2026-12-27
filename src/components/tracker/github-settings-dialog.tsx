@@ -256,6 +256,10 @@ function Connected({
             In the description, “Fixes {example}” works too. “Part of {example}” links the pull request without completing the
             issue.
           </li>
+          <li>
+            Or paste a pull request&apos;s address under <span className="text-fg">GitHub</span> in the issue&apos;s sidebar. Addresses in
+            an issue&apos;s description are linked too, but don&apos;t move the issue.
+          </li>
         </ul>
       </Step>
 

@@ -203,7 +203,7 @@ const ISSUE_TOOLS: Tool[] = [
     name: "get_issue",
     title: "Get issue",
     description:
-      "One issue in full: its Markdown description, properties, sub-issues, relations, linked pull requests and comments.",
+      "One issue in full: its Markdown description, properties, sub-issues, relations, linked pull requests, linked GitHub issues and comments.",
     inputSchema: {
       type: "object",
       properties: {
