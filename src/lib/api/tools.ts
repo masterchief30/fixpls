@@ -1,4 +1,4 @@
-import { duplicateStatus, isDoneStatus, relationFrom, relationRow, statusMeta, type RelationKind } from "@/lib/tracker";
+import { duplicateStatus, isDoneStatus, relationFrom, relationRow, reporterForNew, statusMeta, type RelationKind } from "@/lib/tracker";
 import { isClosedProject } from "@/lib/planning";
 import { CATEGORY_COLORS, type Category, type Comment, type Item, type ItemRelation } from "@/lib/types";
 import {
@@ -27,6 +27,7 @@ import {
   PRIORITY_ARG,
   PROJECT_ARG,
   readIssueFields,
+  REPORTER_ARGS,
   requiredText,
   summarize,
   type Tool,
@@ -223,7 +224,8 @@ const ISSUE_TOOLS: Tool[] = [
     title: "Create issue",
     description:
       "Creates an issue: a bug, a task or any other piece of work. The description is Markdown and can be as long as it needs to be. " +
-      "Put it in a project with `project`, and break it into steps by creating sub-issues with `parent`.",
+      "Put it in a project with `project`, and break it into steps by creating sub-issues with `parent`. " +
+      "You are recorded as its reporter. When someone else raised it, such as a client, pass the reporter fields, with `reporter_source`.",
     inputSchema: {
       type: "object",
       properties: {
@@ -237,6 +239,7 @@ const ISSUE_TOOLS: Tool[] = [
         project: PROJECT_ARG,
         parent: { type: "string", description: "Key of the issue this is a sub-issue of" },
         due_date: { type: "string", description: "YYYY-MM-DD" },
+        ...REPORTER_ARGS,
       },
       required: ["title"],
     },
@@ -245,6 +248,7 @@ const ISSUE_TOOLS: Tool[] = [
       const ws = await workspaceFor(ctx, args);
       const title = requiredText(args, "title");
       const fields = await readIssueFields(ctx, ws, args, null);
+      const me = ws.members.find((m) => m.user_id === ctx.userId)?.profile;
       const { data, error } = await ctx.supabase
         .from("items")
         .insert({
@@ -253,6 +257,7 @@ const ISSUE_TOOLS: Tool[] = [
           description: optionalText(args, "description") ?? null,
           created_by: ctx.userId,
           ...fields,
+          ...reporterForNew(fields, me),
           status: fields.status ?? ws.statuses.find((name) => !isDoneStatus(name)) ?? ws.statuses[0],
         })
         .select()
@@ -268,7 +273,7 @@ const ISSUE_TOOLS: Tool[] = [
     title: "Update issue",
     description:
       "Changes an issue. Only the fields you pass change. `description` replaces the whole description, so read it with " +
-      'get_issue first when editing. Clear assignee, label, project, parent or due_date with "none".',
+      'get_issue first when editing. Clear assignee, label, project, parent, due_date or a reporter field with "none".',
     inputSchema: {
       type: "object",
       properties: {
@@ -283,6 +288,7 @@ const ISSUE_TOOLS: Tool[] = [
         project: { type: "string", description: 'Project name, id or link, or "none"' },
         parent: { type: "string", description: 'Key of the parent issue, or "none"' },
         due_date: { type: "string", description: 'YYYY-MM-DD, or "none"' },
+        ...REPORTER_ARGS,
         archived: { type: "boolean", description: "true archives the issue, false restores it" },
       },
       required: ["issue"],

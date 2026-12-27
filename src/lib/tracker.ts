@@ -438,6 +438,26 @@ export function personName(profile: Pick<Profile, "full_name" | "email"> | null 
   return profile.full_name?.trim() || profile.email?.split("@")[0] || "Unknown";
 }
 
+type Reporter = Pick<Item, "reporter_name" | "reporter_email" | "reporter_source">;
+
+/**
+ * The reporter of a new issue. It's the person creating it, unless they name someone else or it came from
+ * outside the team: then only what they gave is kept, so nobody is recorded as a client by mistake.
+ * Empty fields count as not given, since agents often send every field.
+ */
+export function reporterForNew(given: Partial<Reporter>, me: Pick<Profile, "full_name" | "email"> | null | undefined): Reporter {
+  const { reporter_name = null, reporter_email = null, reporter_source = null } = given;
+  if (me && !reporter_name && !reporter_email && (reporter_source ?? "Internal") === "Internal") {
+    return { reporter_name: personName(me), reporter_email: me.email.trim().toLowerCase() || null, reporter_source: "Internal" };
+  }
+  return { reporter_name, reporter_email, reporter_source };
+}
+
+/** The reporter as activity entries store it. */
+export function reporterText(item: Reporter) {
+  return [item.reporter_name ?? "—", item.reporter_email ?? "—", item.reporter_source ?? "—"].join(" | ");
+}
+
 export function initials(name: string) {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return "?";

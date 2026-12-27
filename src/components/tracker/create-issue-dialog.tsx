@@ -4,7 +4,7 @@ import { useRef, useState, type ReactNode } from "react";
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { Box, Building2, CalendarDays, LayoutTemplate, ListTree, Paperclip, Radio, Tag, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { formatDue, isDoneStatus, issueKey, personName, priorityLabel } from "@/lib/tracker";
+import { formatDue, isDoneStatus, issueKey, priorityLabel, reporterForNew } from "@/lib/tracker";
 import type { IssueTemplate, Item } from "@/lib/types";
 import { dueTone } from "./due-date";
 import { Avatar, Kbd, LabelDot, PriorityIcon, StatusIcon, UnassignedIcon } from "./icons";
@@ -59,6 +59,11 @@ function initialDraft(data: TrackerData, preset: DraftPreset): IssueDraft {
   return template ? applyTemplate(draft, template, data) : draft;
 }
 
+function reporterFrom(data: TrackerData, source: string) {
+  const { id, email } = data.currentUser;
+  return reporterForNew({ reporter_source: source }, data.profilesById.get(id) ?? (email ? { full_name: null, email } : null));
+}
+
 function blankDraft(data: TrackerData, preset: DraftPreset): IssueDraft {
   const me = data.members.find((m) => m.user_id === data.currentUser.id);
   return {
@@ -70,9 +75,7 @@ function blankDraft(data: TrackerData, preset: DraftPreset): IssueDraft {
     category_id: preset.category_id ?? null,
     component_id: preset.component_id ?? null,
     owner_company_id: preset.owner_company_id ?? defaultOwner(data),
-    reporter_name: me ? personName(me.profile) : data.currentUser.email,
-    reporter_email: null,
-    reporter_source: "Internal",
+    ...reporterFrom(data, "Internal"),
     parent_id: preset.parent_id ?? null,
     due_date: preset.due_date ?? null,
     project_id: preset.project_id ?? null,
@@ -128,7 +131,8 @@ function CreateIssueForm({
       ...pickerSettings(kind, data),
       anchor,
       selected: [propertyValue(kind, draft)],
-      onSelect: (value) => setDraft((d) => ({ ...d, ...propertyPatch(kind, value) }) as IssueDraft),
+      onSelect: (value) =>
+        setDraft((d) => ({ ...d, ...(kind === "source" ? reporterFrom(data, value) : propertyPatch(kind, value)) }) as IssueDraft),
     });
   };
 

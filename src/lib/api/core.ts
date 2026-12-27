@@ -4,10 +4,12 @@ import {
   isDoneStatus,
   priorityLabel,
   relationFrom,
+  reporterText,
   workspacePrefix,
 } from "@/lib/tracker";
 import {
   DEFAULT_ITEM_STATUSES,
+  REPORTER_SOURCES,
   type ActivityLog,
   type Category,
   type Comment,
@@ -106,6 +108,12 @@ export function parsePriority(value: unknown) {
         : undefined;
   if (!match) throw new ToolError('"priority" must be one of: urgent, high, medium, low, none');
   return match.value;
+}
+
+export function parseSource(value: string) {
+  const found = REPORTER_SOURCES.find((source) => source.toLowerCase() === value.toLowerCase());
+  if (!found) throw new ToolError(`"reporter_source" must be one of: ${REPORTER_SOURCES.join(", ")}`);
+  return found;
 }
 
 export function parseDate(key: string, value: string) {
@@ -408,6 +416,10 @@ export async function describeIssue(ctx: ToolContext, ws: Workspace, item: Item,
     done: isDoneStatus(item.status),
     component: ws.components.find((component) => component.id === item.component_id)?.name,
     parent: parent ? brief(parent) : null,
+    reporter:
+      item.reporter_name || item.reporter_email || item.reporter_source
+        ? compact({ name: item.reporter_name, email: item.reporter_email, source: item.reporter_source })
+        : null,
     created_by: personLabel(ws, item.created_by),
     created_at: item.created_at,
     description: item.description,
@@ -433,7 +445,7 @@ export async function describeIssue(ctx: ToolContext, ws: Workspace, item: Item,
 }
 
 export type ItemPatch = Partial<
-  Pick<Item, "title" | "description" | "status" | "priority" | "assignee_id" | "category_id" | "project_id" | "parent_id" | "due_date" | "archived_at">
+  Pick<Item, "title" | "description" | "status" | "priority" | "assignee_id" | "category_id" | "project_id" | "parent_id" | "due_date" | "archived_at" | "reporter_name" | "reporter_email" | "reporter_source">
 >;
 export type Change = [ActivityLog["action_type"], string | null, string | null];
 
@@ -468,6 +480,9 @@ export function describeChanges(ws: Workspace, before: Item, patch: ItemPatch, p
   }
   if (changed("title")) changes.push(["title_change", before.title, patch.title!]);
   if (changed("description")) changes.push(["description_change", before.description ?? "", patch.description ?? ""]);
+  if (changed("reporter_name") || changed("reporter_email") || changed("reporter_source")) {
+    changes.push(["reporter_update", reporterText(before), reporterText({ ...before, ...patch })]);
+  }
   return changes;
 }
 
@@ -517,6 +532,13 @@ export async function readIssueFields(ctx: ToolContext, ws: Workspace, args: Arg
   const due = clearableText(args, "due_date");
   if (due !== undefined) patch.due_date = due === null ? null : parseDate("due_date", due);
 
+  const reporterName = clearableText(args, "reporter_name");
+  if (reporterName !== undefined) patch.reporter_name = reporterName;
+  const reporterEmail = clearableText(args, "reporter_email");
+  if (reporterEmail !== undefined) patch.reporter_email = reporterEmail?.toLowerCase() ?? null;
+  const source = clearableText(args, "reporter_source");
+  if (source !== undefined) patch.reporter_source = source === null ? null : parseSource(source);
+
   const parent = clearableText(args, "parent");
   if (parent !== undefined) {
     if (parent === null) patch.parent_id = null;
@@ -539,4 +561,9 @@ export const WORKSPACE_ARG = {
 };
 export const ISSUE_ARG = { type: "string", description: 'Issue key like "NET-12" (or its number or id)' };
 export const PRIORITY_ARG = { type: "string", enum: ["urgent", "high", "medium", "low", "none"] };
+export const REPORTER_ARGS = {
+  reporter_name: { type: "string", description: "Who raised the issue, when that isn't you" },
+  reporter_email: { type: "string" },
+  reporter_source: { type: "string", description: `Where the issue came from: ${REPORTER_SOURCES.join(", ")}. New top-level issues from Client go to triage.` },
+};
 export const PROJECT_ARG = { type: "string", description: "Project name, id or link" };

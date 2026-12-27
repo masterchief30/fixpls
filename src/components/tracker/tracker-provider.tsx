@@ -30,6 +30,7 @@ import {
   priorityLabel,
   relationFrom,
   relationRow,
+  reporterText,
   workspacePrefix,
   type RelationKind,
 } from "@/lib/tracker";
@@ -623,9 +624,7 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
     if (changed("title")) changes.push(["title_change", before.title, patch.title!]);
     if (changed("description")) changes.push(["description_change", before.description ?? "", patch.description ?? ""]);
     if (changed("reporter_name") || changed("reporter_email") || changed("reporter_source")) {
-      const after = { ...before, ...patch };
-      const fmt = (i: Item) => [i.reporter_name ?? "—", i.reporter_email ?? "—", i.reporter_source ?? "—"].join(" | ");
-      changes.push(["reporter_update", fmt(before), fmt(after)]);
+      changes.push(["reporter_update", reporterText(before), reporterText({ ...before, ...patch })]);
     }
     return changes;
   }, []);
