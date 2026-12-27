@@ -41,7 +41,7 @@ export function IconButton({
       title={label}
       onClick={onClick}
       disabled={disabled}
-      className="flex size-7 items-center justify-center rounded-md text-fg-muted hover:bg-white/[0.05] hover:text-fg disabled:opacity-40 disabled:hover:bg-transparent"
+      className="flex size-7 items-center justify-center rounded-md text-fg-muted hover:bg-fg-strong/[0.05] hover:text-fg disabled:opacity-40 disabled:hover:bg-transparent"
     >
       {children}
     </button>
@@ -226,7 +226,7 @@ export function MarkdownEditor({
             // Keeps the textarea focused, so the description isn't saved and closed.
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => controls.current?.pickFiles()}
-            className="flex size-6 shrink-0 items-center justify-center rounded-md text-fg-muted hover:bg-white/[0.05] hover:text-fg"
+            className="flex size-6 shrink-0 items-center justify-center rounded-md text-fg-muted hover:bg-fg-strong/[0.05] hover:text-fg"
           >
             <Paperclip className="size-3.5" />
           </button>

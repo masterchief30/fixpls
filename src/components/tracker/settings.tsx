@@ -1,5 +1,6 @@
 "use client";
 
+import { GeneralSettings } from "./general-settings";
 import { cn } from "@/lib/utils";
 import { ApiTokens } from "./api-tokens";
 import { NotificationPreferences } from "./notification-preferences";
@@ -7,6 +8,7 @@ import { PageHeader } from "./planning-ui";
 
 /** Your own settings. What a whole workspace shares is under Workspace settings in the sidebar. */
 export const SETTINGS_TABS = [
+  { value: "general", label: "General" },
   { value: "notifications", label: "Notifications" },
   { value: "api", label: "API & agents" },
 ] as const;
@@ -17,7 +19,7 @@ export type SettingsTab = (typeof SETTINGS_TABS)[number]["value"];
 export function settingsTabFrom(params: { get: (key: string) => string | null }): SettingsTab | null {
   const value = params.get("settings");
   if (value === null) return null;
-  return SETTINGS_TABS.find((tab) => tab.value === value)?.value ?? "notifications";
+  return SETTINGS_TABS.find((tab) => tab.value === value)?.value ?? "general";
 }
 
 export function SettingsPage({
@@ -31,7 +33,7 @@ export function SettingsPage({
 }) {
   return (
     <>
-      <PageHeader crumbs={[{ label: "Settings" }]} onOpenSidebar={onOpenSidebar}>
+      <PageHeader crumbs={[{ label: "Personal settings" }]} onOpenSidebar={onOpenSidebar}>
         <nav aria-label="Settings" className="flex items-center gap-1">
           {SETTINGS_TABS.map(({ value, label }) => (
             <button
@@ -40,8 +42,8 @@ export function SettingsPage({
               onClick={() => onTab(value)}
               aria-current={value === tab ? "page" : undefined}
               className={cn(
-                "h-7 rounded-md px-2.5 text-[12.5px] font-medium",
-                value === tab ? "bg-white/[0.07] text-fg-strong" : "text-fg-muted hover:bg-white/[0.04] hover:text-fg"
+                "h-7 whitespace-nowrap rounded-md px-1.5 sm:px-2.5 text-[12.5px] font-medium",
+                value === tab ? "bg-fg-strong/[0.07] text-fg-strong" : "text-fg-muted hover:bg-fg-strong/[0.04] hover:text-fg"
               )}
             >
               {label}
@@ -51,7 +53,9 @@ export function SettingsPage({
       </PageHeader>
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-[680px] px-4 py-8 sm:px-6">
-          {tab === "api" ? <ApiTokens /> : <NotificationPreferences />}
+          {tab === "general" && <GeneralSettings />}
+          {tab === "api" && <ApiTokens />}
+          {tab === "notifications" && <NotificationPreferences />}
         </div>
       </div>
     </>

@@ -80,7 +80,7 @@ function NameForm({
         <button
           type="button"
           onClick={onCancel}
-          className="h-8 rounded-md border border-line-strong px-3 text-[12.5px] font-medium text-fg-muted hover:bg-white/[0.04] hover:text-fg"
+          className="h-8 rounded-md border border-line-strong px-3 text-[12.5px] font-medium text-fg-muted hover:bg-fg-strong/[0.04] hover:text-fg"
         >
           Cancel
         </button>

@@ -220,7 +220,7 @@ function CreateIssueForm({
         )}
         <DialogPrimitive.Close
           aria-label="Close"
-          className="flex size-7 items-center justify-center rounded-md text-fg-subtle hover:bg-white/[0.05] hover:text-fg"
+          className="flex size-7 items-center justify-center rounded-md text-fg-subtle hover:bg-fg-strong/[0.05] hover:text-fg"
         >
           <X className="size-4" />
         </DialogPrimitive.Close>
@@ -326,7 +326,7 @@ function CreateIssueForm({
           aria-label="Attach files"
           title="Attach files"
           onClick={() => descriptionControls.current?.pickFiles()}
-          className="flex size-7 items-center justify-center rounded-md text-fg-muted hover:bg-white/[0.05] hover:text-fg"
+          className="flex size-7 items-center justify-center rounded-md text-fg-muted hover:bg-fg-strong/[0.05] hover:text-fg"
         >
           <Paperclip className="size-3.5" />
         </button>
@@ -353,7 +353,7 @@ export function Chip({ onClick, children }: { onClick: (anchor: HTMLElement) => 
     <button
       type="button"
       onClick={(event) => onClick(event.currentTarget)}
-      className="inline-flex h-7 max-w-56 items-center gap-1.5 truncate rounded-md border border-line-strong px-2 text-[12.5px] text-fg-muted hover:bg-white/[0.04] hover:text-fg focus-visible:ring-1 focus-visible:ring-brand focus-visible:outline-none"
+      className="inline-flex h-7 max-w-56 items-center gap-1.5 truncate rounded-md border border-line-strong px-2 text-[12.5px] text-fg-muted hover:bg-fg-strong/[0.04] hover:text-fg focus-visible:ring-1 focus-visible:ring-brand focus-visible:outline-none"
     >
       {children}
     </button>

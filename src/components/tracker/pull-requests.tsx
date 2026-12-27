@@ -46,7 +46,7 @@ function GithubRow({
   onUnlink: () => void;
 }) {
   return (
-    <li className="group -mx-1.5 flex h-7 items-center rounded-md pr-0.5 hover:bg-white/[0.05]">
+    <li className="group -mx-1.5 flex h-7 items-center rounded-md pr-0.5 hover:bg-fg-strong/[0.05]">
       <a
         href={url}
         target="_blank"
@@ -63,7 +63,7 @@ function GithubRow({
         aria-label={`Unlink ${name}`}
         title="Unlink"
         onClick={onUnlink}
-        className="flex size-6 shrink-0 items-center justify-center rounded text-fg-subtle opacity-0 group-hover:opacity-100 hover:bg-white/[0.06] hover:text-fg focus-visible:opacity-100 pointer-coarse:opacity-100"
+        className="flex size-6 shrink-0 items-center justify-center rounded text-fg-subtle opacity-0 group-hover:opacity-100 hover:bg-fg-strong/[0.06] hover:text-fg focus-visible:opacity-100 pointer-coarse:opacity-100"
       >
         <X className="size-3.5" />
       </button>
@@ -118,7 +118,7 @@ export function GithubSection({ issue }: { issue: Item }) {
         <button
           type="button"
           onClick={() => setAdding(true)}
-          className="-ml-1.5 flex h-7 max-w-full items-center gap-2 rounded-md px-1.5 text-[13px] text-fg-muted hover:bg-white/[0.05] hover:text-fg focus-visible:ring-1 focus-visible:ring-brand focus-visible:outline-none"
+          className="-ml-1.5 flex h-7 max-w-full items-center gap-2 rounded-md px-1.5 text-[13px] text-fg-muted hover:bg-fg-strong/[0.05] hover:text-fg focus-visible:ring-1 focus-visible:ring-brand focus-visible:outline-none"
         >
           <Plus className="size-3.5 shrink-0" />
           <span className="truncate">Link pull request or issue</span>
@@ -170,7 +170,7 @@ function LinkInput({ issue, onDone }: { issue: Item; onDone: () => void }) {
           event.stopPropagation();
           onDone();
         }}
-        className="-mx-1.5 h-7 w-[calc(100%+0.75rem)] rounded-md bg-white/[0.05] px-1.5 text-[13px] text-fg outline-none placeholder:text-fg-muted focus-visible:ring-1 focus-visible:ring-brand"
+        className="-mx-1.5 h-7 w-[calc(100%+0.75rem)] rounded-md bg-fg-strong/[0.05] px-1.5 text-[13px] text-fg outline-none placeholder:text-fg-muted focus-visible:ring-1 focus-visible:ring-brand"
       />
       {invalid && (
         <p role="alert" className="mt-1 text-[12px] text-[#eb5757]">

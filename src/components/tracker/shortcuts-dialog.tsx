@@ -104,7 +104,7 @@ export function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenC
             <DialogPrimitive.Title className="text-[14px] font-semibold text-fg-strong">Keyboard shortcuts</DialogPrimitive.Title>
             <DialogPrimitive.Close
               aria-label="Close"
-              className="flex size-7 items-center justify-center rounded-md text-fg-subtle hover:bg-white/[0.05] hover:text-fg"
+              className="flex size-7 items-center justify-center rounded-md text-fg-subtle hover:bg-fg-strong/[0.05] hover:text-fg"
             >
               <X className="size-4" />
             </DialogPrimitive.Close>

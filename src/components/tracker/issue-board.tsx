@@ -83,7 +83,7 @@ function Column({
       {...drag.zoneProps(group)}
       className={cn(
         "group/column flex w-[86vw] max-w-[340px] shrink-0 snap-start flex-col rounded-lg transition-colors sm:w-[300px]",
-        isDropZone ? "bg-brand/[0.07]" : "bg-white/[0.015]"
+        isDropZone ? "bg-brand/[0.07]" : "bg-fg-strong/[0.015]"
       )}
     >
       <header className="flex h-10 shrink-0 items-center gap-2 px-2.5">
@@ -96,7 +96,7 @@ function Column({
           onClick={onCollapse}
           aria-label={`Collapse ${group.label}`}
           title="Collapse column"
-          className="flex size-6 items-center justify-center rounded-md text-fg-subtle opacity-0 transition-opacity group-hover/column:opacity-100 hover:bg-white/[0.06] hover:text-fg focus-visible:opacity-100"
+          className="flex size-6 items-center justify-center rounded-md text-fg-subtle opacity-0 transition-opacity group-hover/column:opacity-100 hover:bg-fg-strong/[0.06] hover:text-fg focus-visible:opacity-100"
         >
           <Minimize2 className="size-3.5" />
         </button>
@@ -104,7 +104,7 @@ function Column({
           type="button"
           onClick={onCreate}
           aria-label={`New issue in ${group.label}`}
-          className="flex size-6 items-center justify-center rounded-md text-fg-subtle hover:bg-white/[0.06] hover:text-fg"
+          className="flex size-6 items-center justify-center rounded-md text-fg-subtle hover:bg-fg-strong/[0.06] hover:text-fg"
         >
           <Plus className="size-4" />
         </button>
@@ -154,14 +154,14 @@ function CollapsedColumn({
     <section
       aria-label={`${group.label} (collapsed)`}
       {...drag.zoneProps(group)}
-      className={cn("flex w-10 shrink-0 flex-col items-center rounded-lg py-2", isDropZone ? "bg-brand/[0.1]" : "bg-white/[0.015]")}
+      className={cn("flex w-10 shrink-0 flex-col items-center rounded-lg py-2", isDropZone ? "bg-brand/[0.1]" : "bg-fg-strong/[0.015]")}
     >
       <button
         type="button"
         onClick={onExpand}
         aria-label={`Expand ${group.label}`}
         title="Expand column"
-        className="flex flex-col items-center gap-2 rounded-md px-1.5 py-1.5 hover:bg-white/[0.05]"
+        className="flex flex-col items-center gap-2 rounded-md px-1.5 py-1.5 hover:bg-fg-strong/[0.05]"
       >
         <ChevronsLeftRight className="size-3.5 text-fg-subtle" />
         <GroupIcon group={group} />

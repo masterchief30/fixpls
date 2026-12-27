@@ -84,7 +84,7 @@ function ToastCard({ toast: item }: { toast: Toast }) {
       {item.action && (
         <button
           type="button"
-          className="shrink-0 rounded px-1.5 py-0.5 text-[12px] font-medium text-fg hover:bg-white/5"
+          className="shrink-0 rounded px-1.5 py-0.5 text-[12px] font-medium text-fg hover:bg-fg-strong/5"
           onClick={() => {
             item.action?.onClick();
             dismiss(item.id);

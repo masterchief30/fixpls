@@ -122,7 +122,7 @@ function GithubSettings() {
         <div className="flex-1" />
         <DialogPrimitive.Close
           aria-label="Close"
-          className="flex size-7 items-center justify-center rounded-md text-fg-subtle hover:bg-white/[0.05] hover:text-fg"
+          className="flex size-7 items-center justify-center rounded-md text-fg-subtle hover:bg-fg-strong/[0.05] hover:text-fg"
         >
           <X className="size-4" />
         </DialogPrimitive.Close>
@@ -138,7 +138,7 @@ function GithubSettings() {
             to the site&apos;s environment variables and redeploy.
           </Notice>
         )}
-        {loaded.kind === "loading" && <div className="h-24 animate-pulse rounded-lg bg-white/[0.03]" />}
+        {loaded.kind === "loading" && <div className="h-24 animate-pulse rounded-lg bg-fg-strong/[0.03]" />}
         {loaded.kind === "error" && <Notice>{loaded.message}</Notice>}
         {loaded.kind === "ready" &&
           (integration ? (
@@ -278,7 +278,7 @@ function Connected({
                 type="button"
                 disabled={busy}
                 onClick={(event) => pickStatus(field, event.currentTarget)}
-                className="inline-flex h-7 max-w-[55%] items-center gap-1.5 rounded-md border border-line-strong px-2 text-[12.5px] text-fg hover:bg-white/[0.05] disabled:opacity-50"
+                className="inline-flex h-7 max-w-[55%] items-center gap-1.5 rounded-md border border-line-strong px-2 text-[12.5px] text-fg hover:bg-fg-strong/[0.05] disabled:opacity-50"
               >
                 {integration[field] ? (
                   <>
@@ -308,7 +308,7 @@ function Connected({
             <button
               type="button"
               onClick={() => setConfirming(null)}
-              className="h-7 rounded-md px-2.5 text-[12.5px] text-fg-muted hover:bg-white/[0.05] hover:text-fg"
+              className="h-7 rounded-md px-2.5 text-[12.5px] text-fg-muted hover:bg-fg-strong/[0.05] hover:text-fg"
             >
               Cancel
             </button>
@@ -345,7 +345,7 @@ function Connected({
             <button
               type="button"
               onClick={() => setConfirming("secret")}
-              className="inline-flex h-7 items-center gap-1.5 rounded-md border border-line-strong px-2.5 text-[12.5px] text-fg-muted hover:bg-white/[0.05] hover:text-fg"
+              className="inline-flex h-7 items-center gap-1.5 rounded-md border border-line-strong px-2.5 text-[12.5px] text-fg-muted hover:bg-fg-strong/[0.05] hover:text-fg"
             >
               <RefreshCw className="size-3.5" /> New secret
             </button>
@@ -378,7 +378,7 @@ export function Step({ number, title, children }: { number: number; title: strin
   return (
     <section>
       <h3 className="mb-1.5 flex items-center gap-2 text-[13px] font-medium text-fg-strong">
-        <span className="flex size-[18px] items-center justify-center rounded-full bg-white/[0.08] text-[11px] text-fg-muted tabular-nums">
+        <span className="flex size-[18px] items-center justify-center rounded-full bg-fg-strong/[0.08] text-[11px] text-fg-muted tabular-nums">
           {number}
         </span>
         {title}
@@ -404,7 +404,7 @@ export function SmallButton({ label, onClick, children }: { label: string; onCli
       aria-label={label}
       title={label}
       onClick={onClick}
-      className="flex size-6 shrink-0 items-center justify-center rounded text-fg-subtle hover:bg-white/[0.06] hover:text-fg"
+      className="flex size-6 shrink-0 items-center justify-center rounded text-fg-subtle hover:bg-fg-strong/[0.06] hover:text-fg"
     >
       {children}
     </button>

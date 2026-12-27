@@ -173,7 +173,7 @@ export function IssueView({
           <DropdownMenuTrigger
             ref={menuRef}
             aria-label="Issue actions"
-            className="flex size-7 items-center justify-center rounded-md text-fg-muted hover:bg-white/[0.05] hover:text-fg data-popup-open:bg-white/[0.06]"
+            className="flex size-7 items-center justify-center rounded-md text-fg-muted hover:bg-fg-strong/[0.05] hover:text-fg data-popup-open:bg-fg-strong/[0.06]"
           >
             <MoreHorizontal className="size-4" />
           </DropdownMenuTrigger>
@@ -236,7 +236,7 @@ export function IssueView({
       <div className="flex min-h-0 flex-1">
         <main className="min-w-0 flex-1 overflow-y-auto">
           {issue.archived_at && (
-            <div className="flex items-center gap-2 border-b border-line bg-white/[0.025] px-4 py-2 text-[12.5px] text-fg-muted sm:px-8">
+            <div className="flex items-center gap-2 border-b border-line bg-fg-strong/[0.025] px-4 py-2 text-[12.5px] text-fg-muted sm:px-8">
               <Archive className="size-3.5 shrink-0" />
               <span className="min-w-0 flex-1" suppressHydrationWarning>
                 Archived {relative(issue.archived_at)}. It&apos;s hidden from lists and boards.
@@ -244,7 +244,7 @@ export function IssueView({
               <button
                 type="button"
                 onClick={onToggleArchive}
-                className="h-6 shrink-0 rounded-md border border-line-strong px-2 text-[12px] text-fg hover:bg-white/[0.05]"
+                className="h-6 shrink-0 rounded-md border border-line-strong px-2 text-[12px] text-fg hover:bg-fg-strong/[0.05]"
               >
                 Restore
               </button>
@@ -255,7 +255,7 @@ export function IssueView({
               <button
                 type="button"
                 onClick={() => onOpenIssue(parent)}
-                className="-ml-1 mb-2 inline-flex max-w-full items-center gap-1.5 rounded-md px-1 py-0.5 text-[12.5px] text-fg-muted hover:bg-white/[0.04] hover:text-fg"
+                className="-ml-1 mb-2 inline-flex max-w-full items-center gap-1.5 rounded-md px-1 py-0.5 text-[12.5px] text-fg-muted hover:bg-fg-strong/[0.04] hover:text-fg"
               >
                 <span className="text-fg-subtle">Sub-issue of</span>
                 <StatusIcon name={parent.status} size={12} />
@@ -362,7 +362,7 @@ function SubIssues({
         <button
           type="button"
           onClick={onCreateSubIssue}
-          className="-ml-2 inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-[13px] text-fg-muted hover:bg-white/[0.05] hover:text-fg"
+          className="-ml-2 inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-[13px] text-fg-muted hover:bg-fg-strong/[0.05] hover:text-fg"
         >
           <Plus className="size-3.5" /> Add sub-issues
         </button>
@@ -370,7 +370,7 @@ function SubIssues({
           ref={addRef}
           type="button"
           onClick={(event) => addExisting(event.currentTarget)}
-          className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-[13px] text-fg-subtle hover:bg-white/[0.05] hover:text-fg"
+          className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-[13px] text-fg-subtle hover:bg-fg-strong/[0.05] hover:text-fg"
         >
           <ListPlus className="size-3.5" /> Add existing
         </button>
@@ -385,7 +385,7 @@ function SubIssues({
           type="button"
           onClick={() => setCollapsed((c) => !c)}
           aria-expanded={!collapsed}
-          className="-ml-1.5 flex h-7 items-center gap-1.5 rounded-md px-1.5 text-[13px] font-medium text-fg-strong hover:bg-white/[0.04]"
+          className="-ml-1.5 flex h-7 items-center gap-1.5 rounded-md px-1.5 text-[13px] font-medium text-fg-strong hover:bg-fg-strong/[0.04]"
         >
           <ChevronRight className={cn("size-3.5 text-fg-subtle transition-transform", !collapsed && "rotate-90")} />
           Sub-issues
@@ -415,7 +415,7 @@ function PropButton({ kind, issue, children }: { kind: PropertyKind; issue: Item
       type="button"
       data-detail-prop={kind}
       onClick={(event) => openProperty(kind, [issue], event.currentTarget)}
-      className="-ml-1.5 flex h-7 max-w-full items-center gap-2 rounded-md px-1.5 text-[13px] text-fg hover:bg-white/[0.05] focus-visible:ring-1 focus-visible:ring-brand focus-visible:outline-none"
+      className="-ml-1.5 flex h-7 max-w-full items-center gap-2 rounded-md px-1.5 text-[13px] text-fg hover:bg-fg-strong/[0.05] focus-visible:ring-1 focus-visible:ring-brand focus-visible:outline-none"
     >
       {children}
     </button>
@@ -508,7 +508,7 @@ function PropertiesPanel({
               aria-label={`Open project ${project.name}`}
               title="Open project"
               onClick={() => onOpenProject(project.id)}
-              className="ml-0.5 flex size-6 shrink-0 items-center justify-center rounded text-fg-subtle hover:bg-white/[0.05] hover:text-fg"
+              className="ml-0.5 flex size-6 shrink-0 items-center justify-center rounded text-fg-subtle hover:bg-fg-strong/[0.05] hover:text-fg"
             >
               <ChevronRight className="size-3.5" />
             </button>
@@ -523,7 +523,7 @@ function PropertiesPanel({
                 key={initiative.id}
                 type="button"
                 onClick={() => onOpenInitiative(initiative.id)}
-                className="-ml-1.5 flex h-7 max-w-full items-center gap-2 rounded-md px-1.5 text-[13px] text-fg hover:bg-white/[0.05]"
+                className="-ml-1.5 flex h-7 max-w-full items-center gap-2 rounded-md px-1.5 text-[13px] text-fg hover:bg-fg-strong/[0.05]"
               >
                 <InitiativeIcon className="text-fg-muted" />
                 <span className="truncate">{initiative.name}</span>
@@ -560,7 +560,7 @@ function PropertiesPanel({
               aria-label={`Open ${issueKey(data.prefix, parent)}`}
               title="Open parent"
               onClick={() => onOpenIssue(parent)}
-              className="ml-0.5 flex size-6 shrink-0 items-center justify-center rounded text-fg-subtle hover:bg-white/[0.05] hover:text-fg"
+              className="ml-0.5 flex size-6 shrink-0 items-center justify-center rounded text-fg-subtle hover:bg-fg-strong/[0.05] hover:text-fg"
             >
               <ChevronRight className="size-3.5" />
             </button>
@@ -571,7 +571,7 @@ function PropertiesPanel({
         <button
           type="button"
           onClick={(event) => pickRelation([issue], event.currentTarget)}
-          className="-ml-1.5 flex h-7 max-w-full items-center gap-2 rounded-md px-1.5 text-[13px] text-fg-muted hover:bg-white/[0.05] hover:text-fg focus-visible:ring-1 focus-visible:ring-brand focus-visible:outline-none"
+          className="-ml-1.5 flex h-7 max-w-full items-center gap-2 rounded-md px-1.5 text-[13px] text-fg-muted hover:bg-fg-strong/[0.05] hover:text-fg focus-visible:ring-1 focus-visible:ring-brand focus-visible:outline-none"
         >
           <Link2 className="size-3.5 shrink-0" />
           <span className="truncate">Add relation</span>
@@ -643,7 +643,7 @@ function GhostInput({
           event.currentTarget.blur();
         }
       }}
-      className="-ml-1.5 h-7 w-full rounded-md bg-transparent px-1.5 text-[13px] text-fg outline-none placeholder:text-fg-muted hover:bg-white/[0.04] focus:bg-white/[0.05]"
+      className="-ml-1.5 h-7 w-full rounded-md bg-transparent px-1.5 text-[13px] text-fg outline-none placeholder:text-fg-muted hover:bg-fg-strong/[0.04] focus:bg-fg-strong/[0.05]"
     />
   );
 }
@@ -924,7 +924,7 @@ function ActivityFeed({ issue, onOpenIssue }: { issue: Item; onOpenIssue: (issue
           type="button"
           onClick={() => void setSubscribed(issue.id, !subscribed)}
           title={subscribed ? "Stop getting notified about this issue" : "Get notified about changes and comments"}
-          className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-[12.5px] text-fg-muted hover:bg-white/[0.05] hover:text-fg"
+          className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-[12.5px] text-fg-muted hover:bg-fg-strong/[0.05] hover:text-fg"
         >
           {subscribed ? <BellOff className="size-3.5" /> : <Bell className="size-3.5" />}
           {subscribed ? "Unsubscribe" : "Subscribe"}
@@ -933,7 +933,7 @@ function ActivityFeed({ issue, onOpenIssue }: { issue: Item; onOpenIssue: (issue
       {entries === null ? (
         <div className="space-y-3">
           {[0, 1].map((i) => (
-            <div key={i} className="h-4 w-2/3 animate-pulse rounded bg-white/[0.04]" />
+            <div key={i} className="h-4 w-2/3 animate-pulse rounded bg-fg-strong/[0.04]" />
           ))}
         </div>
       ) : (
@@ -1003,7 +1003,7 @@ function CommentItem({
   const mine = comment.user_id === data.currentUser.id;
   const author = data.personLabel(comment.user_id);
   return (
-    <li className="group rounded-lg border border-line bg-white/[0.02] px-3.5 py-3">
+    <li className="group rounded-lg border border-line bg-fg-strong/[0.02] px-3.5 py-3">
       <div className="flex items-center gap-2 text-[12.5px]">
         <Avatar name={author} seed={comment.user_id} size={18} />
         <span className="font-medium text-fg-strong">{author}</span>
@@ -1041,7 +1041,7 @@ function ReactionPicker({ onPick }: { onPick: (emoji: string) => void }) {
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger
         aria-label="Add reaction"
-        className="-my-1 flex size-6 items-center justify-center rounded-md text-fg-subtle opacity-0 group-hover:opacity-100 hover:bg-white/[0.05] hover:text-fg focus-visible:opacity-100 data-popup-open:bg-white/[0.06] data-popup-open:opacity-100 pointer-coarse:opacity-100"
+        className="-my-1 flex size-6 items-center justify-center rounded-md text-fg-subtle opacity-0 group-hover:opacity-100 hover:bg-fg-strong/[0.05] hover:text-fg focus-visible:opacity-100 data-popup-open:bg-fg-strong/[0.06] data-popup-open:opacity-100 pointer-coarse:opacity-100"
       >
         <SmilePlus className="size-3.5" />
       </Popover.Trigger>
@@ -1060,7 +1060,7 @@ function ReactionPicker({ onPick }: { onPick: (emoji: string) => void }) {
                   onPick(emoji);
                   setOpen(false);
                 }}
-                className="flex size-8 items-center justify-center rounded-md text-[16px] hover:bg-white/[0.07]"
+                className="flex size-8 items-center justify-center rounded-md text-[16px] hover:bg-fg-strong/[0.07]"
               >
                 {emoji}
               </button>
@@ -1093,7 +1093,7 @@ function ReactionBar({ reactions, onToggle }: { reactions: CommentReaction[]; on
             onClick={() => onToggle(emoji)}
             className={cn(
               "inline-flex h-6 items-center gap-1 rounded-full border px-2 text-[12px] tabular-nums",
-              mine ? "border-brand/60 bg-brand/15 text-fg-strong" : "border-line-strong text-fg-muted hover:bg-white/[0.05]"
+              mine ? "border-brand/60 bg-brand/15 text-fg-strong" : "border-line-strong text-fg-muted hover:bg-fg-strong/[0.05]"
             )}
           >
             <span className="text-[13px] leading-none">{emoji}</span>
@@ -1162,7 +1162,7 @@ function CommentEditor({
         <button
           type="button"
           onClick={onCancel}
-          className="h-7 rounded-md px-2.5 text-[12.5px] text-fg-muted hover:bg-white/[0.05] hover:text-fg"
+          className="h-7 rounded-md px-2.5 text-[12.5px] text-fg-muted hover:bg-fg-strong/[0.05] hover:text-fg"
         >
           Cancel
         </button>
@@ -1204,7 +1204,7 @@ function CommentMenu({
     <DropdownMenu>
       <DropdownMenuTrigger
         aria-label="Comment actions"
-        className="-my-1 flex size-6 items-center justify-center rounded-md text-fg-subtle opacity-0 group-hover:opacity-100 hover:bg-white/[0.05] hover:text-fg focus-visible:opacity-100 data-popup-open:bg-white/[0.06] data-popup-open:opacity-100 pointer-coarse:opacity-100"
+        className="-my-1 flex size-6 items-center justify-center rounded-md text-fg-subtle opacity-0 group-hover:opacity-100 hover:bg-fg-strong/[0.05] hover:text-fg focus-visible:opacity-100 data-popup-open:bg-fg-strong/[0.06] data-popup-open:opacity-100 pointer-coarse:opacity-100"
       >
         <MoreHorizontal className="size-3.5" />
       </DropdownMenuTrigger>
@@ -1252,7 +1252,7 @@ function CommentComposer({ issueId }: { issueId: string }) {
   const hint = useMemo(() => `${mod} Enter to send`, [mod]);
 
   return (
-    <div className="mt-5 rounded-lg border border-line-strong bg-white/[0.02] focus-within:border-fg-subtle">
+    <div className="mt-5 rounded-lg border border-line-strong bg-fg-strong/[0.02] focus-within:border-fg-subtle">
       <MarkdownField
         textareaRef={ref}
         controlsRef={controls}
@@ -1280,7 +1280,7 @@ function CommentComposer({ issueId }: { issueId: string }) {
           aria-label="Attach files"
           title="Attach files"
           onClick={() => controls.current?.pickFiles()}
-          className="flex size-7 items-center justify-center rounded-md text-fg-muted hover:bg-white/[0.05] hover:text-fg"
+          className="flex size-7 items-center justify-center rounded-md text-fg-muted hover:bg-fg-strong/[0.05] hover:text-fg"
         >
           <Paperclip className="size-3.5" />
         </button>
@@ -1294,7 +1294,7 @@ function CommentComposer({ issueId }: { issueId: string }) {
           onClick={() => void submit()}
           disabled={!body.trim() || sending || uploading > 0}
           aria-label="Send comment"
-          className="flex size-7 items-center justify-center rounded-full bg-brand text-white hover:bg-brand-hover disabled:bg-white/[0.06] disabled:text-fg-subtle"
+          className="flex size-7 items-center justify-center rounded-full bg-brand text-white hover:bg-brand-hover disabled:bg-fg-strong/[0.06] disabled:text-fg-subtle"
         >
           <ArrowUp className="size-4" />
         </button>

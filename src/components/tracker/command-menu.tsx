@@ -195,7 +195,7 @@ function CommandMenuBody({ onOpenChange, commands, contextIssues, initialPage, o
     <div>
       {contextIssues.length > 0 && (
         <div className="flex items-center gap-1.5 px-4 pt-3">
-          <span className="inline-flex h-6 max-w-full items-center gap-1.5 truncate rounded-md bg-white/[0.06] px-2 text-[12px] text-fg-muted">
+          <span className="inline-flex h-6 max-w-full items-center gap-1.5 truncate rounded-md bg-fg-strong/[0.06] px-2 text-[12px] text-fg-muted">
             {contextIssues.length > 1 ? (
               <>
                 <Layers className="size-3" />
@@ -240,7 +240,7 @@ function CommandMenuBody({ onOpenChange, commands, contextIssues, initialPage, o
                 onClick={row.action}
                 className={cn(
                   "flex h-9 cursor-default items-center gap-3 rounded-md px-2.5 text-[13px] text-fg select-none",
-                  index === activeIndex && "bg-white/[0.06] text-fg-strong"
+                  index === activeIndex && "bg-fg-strong/[0.06] text-fg-strong"
                 )}
               >
                 <span className="flex w-4 shrink-0 items-center justify-center text-fg-muted">{row.icon}</span>

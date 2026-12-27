@@ -322,7 +322,7 @@ function BannerButton({ onClick, children }: { onClick: () => void; children: Re
     <button
       type="button"
       onClick={onClick}
-      className="h-7 rounded-md border border-line-strong px-2.5 text-[12.5px] font-medium text-fg hover:bg-white/[0.05]"
+      className="h-7 rounded-md border border-line-strong px-2.5 text-[12.5px] font-medium text-fg hover:bg-fg-strong/[0.05]"
     >
       {children}
     </button>

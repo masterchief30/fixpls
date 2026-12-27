@@ -142,7 +142,7 @@ function GroupHeader({
         type="button"
         onClick={onToggle}
         aria-expanded={!collapsed}
-        className="flex h-7 min-w-0 items-center gap-2 rounded-md px-2 text-[13px] hover:bg-white/[0.04]"
+        className="flex h-7 min-w-0 items-center gap-2 rounded-md px-2 text-[13px] hover:bg-fg-strong/[0.04]"
       >
         <ChevronRight
           className={cn("size-3 shrink-0 text-fg-subtle transition-transform duration-150", !collapsed && "rotate-90")}
@@ -156,7 +156,7 @@ function GroupHeader({
         type="button"
         onClick={onCreate}
         aria-label={`New issue in ${group.label}`}
-        className="flex size-7 items-center justify-center rounded-md text-fg-subtle opacity-0 transition-opacity group-hover/header:opacity-100 hover:bg-white/[0.06] hover:text-fg focus-visible:opacity-100"
+        className="flex size-7 items-center justify-center rounded-md text-fg-subtle opacity-0 transition-opacity group-hover/header:opacity-100 hover:bg-fg-strong/[0.06] hover:text-fg focus-visible:opacity-100"
       >
         <Plus className="size-4" />
       </button>
@@ -190,7 +190,7 @@ export function CellButton({
         openProperty(kind, [issue], event.currentTarget);
       }}
       className={cn(
-        "flex shrink-0 items-center justify-center rounded-[5px] outline-none hover:bg-white/[0.07] focus-visible:ring-1 focus-visible:ring-brand",
+        "flex shrink-0 items-center justify-center rounded-[5px] outline-none hover:bg-fg-strong/[0.07] focus-visible:ring-1 focus-visible:ring-brand",
         className
       )}
     >

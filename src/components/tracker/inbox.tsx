@@ -124,14 +124,14 @@ function NotificationIcon({ notification, data }: { notification: Notification; 
   }
   if (githubSource(notification)) {
     return (
-      <span className="flex size-[22px] items-center justify-center rounded-full bg-white/[0.06] text-fg-muted">
+      <span className="flex size-[22px] items-center justify-center rounded-full bg-fg-strong/[0.06] text-fg-muted">
         <GitPullRequest className="size-3" />
       </span>
     );
   }
   const Icon = notification.type === "mentioned" ? AtSign : notification.type === "commented" ? MessageSquare : UserRound;
   return (
-    <span className="flex size-[22px] items-center justify-center rounded-full bg-white/[0.06] text-fg-muted">
+    <span className="flex size-[22px] items-center justify-center rounded-full bg-fg-strong/[0.06] text-fg-muted">
       <Icon className="size-3" />
     </span>
   );
@@ -172,7 +172,7 @@ export function InboxView({
           type="button"
           onClick={onOpenSidebar}
           aria-label="Open sidebar"
-          className="flex size-7 items-center justify-center rounded-md text-fg-muted hover:bg-white/[0.05] hover:text-fg md:hidden"
+          className="flex size-7 items-center justify-center rounded-md text-fg-muted hover:bg-fg-strong/[0.05] hover:text-fg md:hidden"
         >
           <Menu className="size-4" />
         </button>
@@ -187,7 +187,7 @@ export function InboxView({
               onClick={() => onFilterChange(value)}
               className={cn(
                 "h-6 rounded-[5px] px-2 text-[12px] font-medium",
-                filter === value ? "bg-white/[0.08] text-fg-strong" : "text-fg-muted hover:text-fg"
+                filter === value ? "bg-fg-strong/[0.08] text-fg-strong" : "text-fg-muted hover:text-fg"
               )}
             >
               {value === "all" ? "All" : "Unread"}
@@ -197,7 +197,7 @@ export function InboxView({
         <DropdownMenu>
           <DropdownMenuTrigger
             aria-label="Inbox actions"
-            className="flex size-7 items-center justify-center rounded-md text-fg-muted hover:bg-white/[0.05] hover:text-fg data-popup-open:bg-white/[0.06]"
+            className="flex size-7 items-center justify-center rounded-md text-fg-muted hover:bg-fg-strong/[0.05] hover:text-fg data-popup-open:bg-fg-strong/[0.06]"
           >
             <MoreHorizontal className="size-4" />
           </DropdownMenuTrigger>
@@ -224,7 +224,7 @@ export function InboxView({
 
       {entries.length === 0 ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center">
-          <div className="flex size-12 items-center justify-center rounded-xl border border-line-strong bg-white/[0.02]">
+          <div className="flex size-12 items-center justify-center rounded-xl border border-line-strong bg-fg-strong/[0.02]">
             <Inbox className="size-5 text-fg-subtle" />
           </div>
           <p className="text-[14px] font-medium text-fg-strong">
@@ -251,7 +251,7 @@ export function InboxView({
                   onClick={() => onOpen(entry)}
                   className={cn(
                     "flex w-full items-start gap-3 px-3 py-2.5 text-left sm:px-4",
-                    selected ? "bg-white/[0.06]" : "hover:bg-white/[0.025]"
+                    selected ? "bg-fg-strong/[0.06]" : "hover:bg-fg-strong/[0.025]"
                   )}
                 >
                   <span className="mt-0.5 shrink-0">
@@ -303,7 +303,7 @@ export function InboxView({
                     aria-label={entry.unread ? "Mark as read" : "Mark as unread"}
                     title={entry.unread ? "Mark as read (U)" : "Mark as unread (U)"}
                     onClick={() => void markNotificationsRead(ids, entry.unread)}
-                    className="flex size-6 items-center justify-center rounded text-fg-muted hover:bg-white/[0.07] hover:text-fg"
+                    className="flex size-6 items-center justify-center rounded text-fg-muted hover:bg-fg-strong/[0.07] hover:text-fg"
                   >
                     {entry.unread ? <MailOpen className="size-3.5" /> : <Mail className="size-3.5" />}
                   </button>
@@ -312,7 +312,7 @@ export function InboxView({
                     aria-label="Delete notification"
                     title="Delete notification (Backspace)"
                     onClick={() => void deleteNotifications(ids)}
-                    className="flex size-6 items-center justify-center rounded text-fg-muted hover:bg-white/[0.07] hover:text-fg"
+                    className="flex size-6 items-center justify-center rounded text-fg-muted hover:bg-fg-strong/[0.07] hover:text-fg"
                   >
                     <Trash2 className="size-3.5" />
                   </button>

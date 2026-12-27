@@ -64,7 +64,7 @@ export function AttachmentLink({ id, url, children }: { id: string; url: string;
       href={href ?? url}
       target="_blank"
       rel="noreferrer noopener"
-      className="mx-px inline-flex max-w-full items-baseline gap-1 rounded-[5px] bg-white/[0.06] px-1.5 align-baseline text-[0.93em] text-fg-strong no-underline hover:bg-white/[0.1]"
+      className="mx-px inline-flex max-w-full items-baseline gap-1 rounded-[5px] bg-fg-strong/[0.06] px-1.5 align-baseline text-[0.93em] text-fg-strong no-underline hover:bg-fg-strong/[0.1]"
     >
       <Paperclip className="size-3 shrink-0 translate-y-[1px] self-center text-fg-muted" />
       <span className="truncate">{children}</span>

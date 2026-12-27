@@ -98,13 +98,13 @@ export function NotificationPreferences() {
         settings.
       </SettingsHeading>
 
-      {loaded.kind === "loading" && <div className="h-72 animate-pulse rounded-lg bg-white/[0.03]" />}
+      {loaded.kind === "loading" && <div className="h-72 animate-pulse rounded-lg bg-fg-strong/[0.03]" />}
       {loaded.kind === "error" && <Notice>{loaded.message}</Notice>}
       {loaded.kind === "ready" && (
         <>
           <div className="divide-y divide-line overflow-hidden rounded-lg border border-line">
             {TYPES.map(({ type, label, description }) => (
-              <label key={type} className="flex cursor-pointer items-center gap-4 px-4 py-3 hover:bg-white/[0.02]">
+              <label key={type} className="flex cursor-pointer items-center gap-4 px-4 py-3 hover:bg-fg-strong/[0.02]">
                 <span className="min-w-0 flex-1">
                   <span className="block text-[13px] font-medium text-fg">{label}</span>
                   <span className="mt-0.5 block text-[12.5px] text-fg-subtle">{description}</span>
@@ -113,7 +113,7 @@ export function NotificationPreferences() {
                   checked={!loaded.off.includes(type)}
                   onCheckedChange={(checked) => void save(type, checked)}
                   aria-label={label}
-                  className="flex h-[18px] w-8 shrink-0 cursor-pointer items-center rounded-full bg-white/[0.14] p-0.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-brand/60 data-checked:bg-brand"
+                  className="flex h-[18px] w-8 shrink-0 cursor-pointer items-center rounded-full bg-fg-strong/[0.14] p-0.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-brand/60 data-checked:bg-brand"
                 >
                   <Switch.Thumb className="size-3.5 rounded-full bg-white transition-transform data-checked:translate-x-3.5" />
                 </Switch.Root>

@@ -308,7 +308,7 @@ export function MarkdownField({
               onClick={() => insertMention(member)}
               className={cn(
                 "flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[13px] text-fg",
-                index === active && "bg-white/[0.07] text-fg-strong"
+                index === active && "bg-fg-strong/[0.07] text-fg-strong"
               )}
             >
               <Avatar name={personName(member.profile)} seed={member.user_id} size={18} />

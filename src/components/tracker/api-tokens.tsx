@@ -149,7 +149,7 @@ export function ApiTokens() {
             </div>
           )}
 
-          {loaded.kind === "loading" && !demo && <div className="mt-2 h-10 animate-pulse rounded-lg bg-white/[0.03]" />}
+          {loaded.kind === "loading" && !demo && <div className="mt-2 h-10 animate-pulse rounded-lg bg-fg-strong/[0.03]" />}
           {tokens.length > 0 && (
             <ul className="mt-2 divide-y divide-line overflow-hidden rounded-lg border border-line">
               {tokens.map((row) => (
@@ -168,7 +168,7 @@ export function ApiTokens() {
                       <button
                         type="button"
                         onClick={() => setRevoking(null)}
-                        className="h-7 rounded-md px-2.5 text-[12.5px] text-fg-muted hover:bg-white/[0.05] hover:text-fg"
+                        className="h-7 rounded-md px-2.5 text-[12.5px] text-fg-muted hover:bg-fg-strong/[0.05] hover:text-fg"
                       >
                         Cancel
                       </button>

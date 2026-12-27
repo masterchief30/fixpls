@@ -6,6 +6,7 @@ import {
   Archive,
   ArchiveRestore,
   Bell,
+  Palette,
   BellOff,
   Bot,
   Boxes,
@@ -1417,6 +1418,7 @@ function TrackerShell() {
     list.push(
       { id: "all-workspaces", group: "Workspace", label: "All workspaces", icon: <LayoutGrid className="size-3.5" />, run: () => router.push("/workspaces?all") },
       { id: "shortcuts", group: "Help", label: "Keyboard shortcuts", shortcut: ["?"], icon: <Keyboard className="size-3.5" />, run: () => setShortcutsOpen(true) },
+      { id: "settings-general", group: "Account", label: "General settings", keywords: "personal theme appearance light dark system", icon: <Palette className="size-3.5" />, run: () => goSettings("general") },
       { id: "settings-notifications", group: "Account", label: "Notification settings", keywords: "preferences inbox mute personal", icon: <Bell className="size-3.5" />, run: () => goSettings("notifications") },
       { id: "settings-api", group: "Account", label: "API tokens & agents", keywords: "settings mcp cli command line token key connect", icon: <Bot className="size-3.5" />, run: () => goSettings("api") },
       { id: "logout", group: "Account", label: "Log out", icon: <LogOut className="size-3.5" />, run: () => void logout() }
@@ -1798,7 +1800,7 @@ function EmptyState({
   if (archive) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
-        <div className="flex size-12 items-center justify-center rounded-xl border border-line-strong bg-white/[0.02]">
+        <div className="flex size-12 items-center justify-center rounded-xl border border-line-strong bg-fg-strong/[0.02]">
           <Archive className="size-5 text-fg-subtle" />
         </div>
         <p className="text-[14px] font-medium text-fg-strong">No archived issues</p>
@@ -1810,7 +1812,7 @@ function EmptyState({
   }
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
-      <div className="flex size-12 items-center justify-center rounded-xl border border-line-strong bg-white/[0.02]">
+      <div className="flex size-12 items-center justify-center rounded-xl border border-line-strong bg-fg-strong/[0.02]">
         <CircleDot className="size-5 text-fg-subtle" />
       </div>
       <p className="text-[14px] font-medium text-fg-strong">{filtered ? "No matching issues" : "No issues yet"}</p>

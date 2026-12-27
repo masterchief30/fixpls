@@ -53,7 +53,7 @@ const popupClass =
   "rounded-lg border border-line-strong bg-overlay text-[13px] text-fg shadow-[0_12px_40px_rgba(0,0,0,0.5)] outline-none origin-(--transform-origin) data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95";
 
 export const headerButtonClass =
-  "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-line-strong px-2 text-[12.5px] font-medium text-fg-muted outline-none hover:bg-white/[0.04] hover:text-fg focus-visible:ring-1 focus-visible:ring-brand data-popup-open:bg-white/[0.06] data-popup-open:text-fg";
+  "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-line-strong px-2 text-[12.5px] font-medium text-fg-muted outline-none hover:bg-fg-strong/[0.04] hover:text-fg focus-visible:ring-1 focus-visible:ring-brand data-popup-open:bg-fg-strong/[0.06] data-popup-open:text-fg";
 
 function filterValues(filters: ViewFilters, key: FilterKey): string[] {
   return key === "priority" ? filters.priority.map(String) : (filters[key] as string[]);
@@ -152,7 +152,7 @@ export function ViewHeader({
           type="button"
           onClick={onOpenSidebar}
           aria-label="Open sidebar"
-          className="flex size-7 items-center justify-center rounded-md text-fg-muted hover:bg-white/[0.05] hover:text-fg md:hidden"
+          className="flex size-7 items-center justify-center rounded-md text-fg-muted hover:bg-fg-strong/[0.05] hover:text-fg md:hidden"
         >
           <Menu className="size-4" />
         </button>
@@ -161,7 +161,7 @@ export function ViewHeader({
         </h1>
         {savedView && edited && (
           <div className="hidden shrink-0 items-center gap-1 sm:flex">
-            <span className="rounded bg-white/[0.06] px-1.5 py-0.5 text-[11px] text-fg-muted">Edited</span>
+            <span className="rounded bg-fg-strong/[0.06] px-1.5 py-0.5 text-[11px] text-fg-muted">Edited</span>
             <button
               type="button"
               onClick={onUpdateSavedView}
@@ -172,7 +172,7 @@ export function ViewHeader({
             <button
               type="button"
               onClick={onResetSavedView}
-              className="h-6 rounded-md px-2 text-[12px] text-fg-subtle hover:bg-white/[0.04] hover:text-fg"
+              className="h-6 rounded-md px-2 text-[12px] text-fg-subtle hover:bg-fg-strong/[0.04] hover:text-fg"
             >
               Reset
             </button>
@@ -188,8 +188,8 @@ export function ViewHeader({
               className={cn(
                 "h-7 shrink-0 rounded-md border px-2.5 text-[12.5px] font-medium",
                 view.tab === tab.value
-                  ? "border-line-strong bg-white/[0.06] text-fg-strong"
-                  : "border-transparent text-fg-muted hover:bg-white/[0.04] hover:text-fg"
+                  ? "border-line-strong bg-fg-strong/[0.06] text-fg-strong"
+                  : "border-transparent text-fg-muted hover:bg-fg-strong/[0.04] hover:text-fg"
               )}
             >
               {tab.value === "all" ? (
@@ -334,7 +334,7 @@ function FilterBar({
             <span className="px-2 text-fg-muted">{filter.label}</span>
             <span className="border-l border-line-strong px-2 text-fg-subtle">{values.length > 1 ? "is any of" : "is"}</span>
             <Popover.Root>
-              <Popover.Trigger className="h-full max-w-48 truncate border-l border-line-strong px-2 text-fg hover:bg-white/[0.05]">
+              <Popover.Trigger className="h-full max-w-48 truncate border-l border-line-strong px-2 text-fg hover:bg-fg-strong/[0.05]">
                 {summary}
               </Popover.Trigger>
               <Popover.Portal>
@@ -355,7 +355,7 @@ function FilterBar({
               type="button"
               aria-label={`Remove ${filter.label} filter`}
               onClick={() => setView((v) => ({ ...v, filters: { ...v.filters, [filter.key]: [] } }))}
-              className="flex h-full items-center border-l border-line-strong px-1.5 text-fg-subtle hover:bg-white/[0.05] hover:text-fg"
+              className="flex h-full items-center border-l border-line-strong px-1.5 text-fg-subtle hover:bg-fg-strong/[0.05] hover:text-fg"
             >
               <X className="size-3" />
             </button>
@@ -365,7 +365,7 @@ function FilterBar({
       <button
         type="button"
         onClick={() => setView((v) => ({ ...v, filters: EMPTY_FILTERS }))}
-        className="h-6 rounded-md px-2 text-[12px] text-fg-subtle hover:bg-white/[0.04] hover:text-fg"
+        className="h-6 rounded-md px-2 text-[12px] text-fg-subtle hover:bg-fg-strong/[0.04] hover:text-fg"
       >
         Clear
       </button>
@@ -373,7 +373,7 @@ function FilterBar({
         <button
           type="button"
           onClick={onSaveView}
-          className="ml-auto inline-flex h-6 items-center gap-1 rounded-md border border-line-strong px-2 text-[12px] text-fg-muted hover:bg-white/[0.04] hover:text-fg"
+          className="ml-auto inline-flex h-6 items-center gap-1 rounded-md border border-line-strong px-2 text-[12px] text-fg-muted hover:bg-fg-strong/[0.04] hover:text-fg"
         >
           <Save className="size-3" /> Save view
         </button>
@@ -490,8 +490,8 @@ function LayoutButton({
       className={cn(
         "flex h-12 flex-col items-center justify-center gap-1 rounded-md border text-[12px]",
         active
-          ? "border-line-strong bg-white/[0.07] text-fg-strong"
-          : "border-transparent text-fg-subtle hover:bg-white/[0.04] hover:text-fg-muted"
+          ? "border-line-strong bg-fg-strong/[0.07] text-fg-strong"
+          : "border-transparent text-fg-subtle hover:bg-fg-strong/[0.04] hover:text-fg-muted"
       )}
     >
       {icon}
@@ -572,7 +572,7 @@ function DisplayMenu({ view, setView }: { view: ViewState; setView: ViewHeaderPr
                   className={cn(
                     "h-6 rounded-md border px-2 text-[12px]",
                     view.display[prop.value]
-                      ? "border-line-strong bg-white/[0.08] text-fg-strong"
+                      ? "border-line-strong bg-fg-strong/[0.08] text-fg-strong"
                       : "border-line text-fg-subtle hover:text-fg-muted"
                   )}
                 >
@@ -593,7 +593,7 @@ function DisplayMenu({ view, setView }: { view: ViewState; setView: ViewHeaderPr
                     filters: v.filters,
                   }))
                 }
-                className="h-6 rounded-md px-2 text-[12px] text-fg-subtle hover:bg-white/[0.05] hover:text-fg"
+                className="h-6 rounded-md px-2 text-[12px] text-fg-subtle hover:bg-fg-strong/[0.05] hover:text-fg"
               >
                 Reset to default
               </button>

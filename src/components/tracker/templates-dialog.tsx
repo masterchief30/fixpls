@@ -91,7 +91,7 @@ function TemplateList({
         </button>
         <DialogPrimitive.Close
           aria-label="Close"
-          className="flex size-7 items-center justify-center rounded-md text-fg-subtle hover:bg-white/[0.05] hover:text-fg"
+          className="flex size-7 items-center justify-center rounded-md text-fg-subtle hover:bg-fg-strong/[0.05] hover:text-fg"
         >
           <X className="size-4" />
         </DialogPrimitive.Close>
@@ -105,7 +105,7 @@ function TemplateList({
         ) : (
           <ul>
             {data.templates.map((template) => (
-              <li key={template.id} className="group flex h-11 items-center gap-3 rounded-md px-2 hover:bg-white/[0.03]">
+              <li key={template.id} className="group flex h-11 items-center gap-3 rounded-md px-2 hover:bg-fg-strong/[0.03]">
                 <LayoutTemplate className="size-3.5 shrink-0 text-fg-muted" />
                 <span className="min-w-0 flex-1 truncate">
                   <span className="text-[13px] font-medium text-fg-strong">{template.name}</span>
@@ -117,7 +117,7 @@ function TemplateList({
                   type="button"
                   onClick={() => onUse(template)}
                   title="Create an issue from this template"
-                  className="inline-flex h-7 items-center gap-1.5 rounded-md border border-line-strong px-2 text-[12px] text-fg-muted hover:bg-white/[0.05] hover:text-fg"
+                  className="inline-flex h-7 items-center gap-1.5 rounded-md border border-line-strong px-2 text-[12px] text-fg-muted hover:bg-fg-strong/[0.05] hover:text-fg"
                 >
                   <SquarePen className="size-3.5" /> Use
                 </button>
@@ -125,7 +125,7 @@ function TemplateList({
                   type="button"
                   aria-label={`Edit ${template.name}`}
                   onClick={() => onEdit(template)}
-                  className="flex size-7 items-center justify-center rounded-md text-fg-muted hover:bg-white/[0.05] hover:text-fg"
+                  className="flex size-7 items-center justify-center rounded-md text-fg-muted hover:bg-fg-strong/[0.05] hover:text-fg"
                 >
                   <Pencil className="size-3.5" />
                 </button>
@@ -212,7 +212,7 @@ function TemplateForm({ template, onBack }: { template: IssueTemplate | null; on
         <button
           type="button"
           onClick={onBack}
-          className="-ml-1.5 inline-flex h-7 items-center gap-1 rounded-md px-1.5 text-[12.5px] text-fg-muted hover:bg-white/[0.05] hover:text-fg"
+          className="-ml-1.5 inline-flex h-7 items-center gap-1 rounded-md px-1.5 text-[12.5px] text-fg-muted hover:bg-fg-strong/[0.05] hover:text-fg"
         >
           <ChevronLeft className="size-3.5" /> Templates
         </button>
@@ -223,7 +223,7 @@ function TemplateForm({ template, onBack }: { template: IssueTemplate | null; on
         <div className="flex-1" />
         <DialogPrimitive.Close
           aria-label="Close"
-          className="flex size-7 items-center justify-center rounded-md text-fg-subtle hover:bg-white/[0.05] hover:text-fg"
+          className="flex size-7 items-center justify-center rounded-md text-fg-subtle hover:bg-fg-strong/[0.05] hover:text-fg"
         >
           <X className="size-4" />
         </DialogPrimitive.Close>
@@ -288,7 +288,7 @@ function TemplateForm({ template, onBack }: { template: IssueTemplate | null; on
         <button
           type="button"
           onClick={onBack}
-          className="h-8 rounded-md px-3 text-[13px] text-fg-muted hover:bg-white/[0.05] hover:text-fg"
+          className="h-8 rounded-md px-3 text-[13px] text-fg-muted hover:bg-fg-strong/[0.05] hover:text-fg"
         >
           Cancel
         </button>

@@ -252,7 +252,7 @@ export function PickerPanel({
               onClick={() => onSelect(option.value)}
               className={cn(
                 "flex h-8 cursor-default items-center gap-2.5 rounded-md px-2 text-fg select-none",
-                index === activeIndex && "bg-white/[0.06] text-fg-strong"
+                index === activeIndex && "bg-fg-strong/[0.06] text-fg-strong"
               )}
             >
               {multiple && (

@@ -184,7 +184,7 @@ export function Kbd({ children, className }: { children: React.ReactNode; classN
   return (
     <kbd
       className={cn(
-        "inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-[4px] border border-line-strong bg-white/[0.04] px-1 font-sans text-[11px] leading-none font-medium text-fg-muted",
+        "inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-[4px] border border-line-strong bg-fg-strong/[0.04] px-1 font-sans text-[11px] leading-none font-medium text-fg-muted",
         className
       )}
     >

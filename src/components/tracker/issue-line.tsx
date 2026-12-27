@@ -26,12 +26,12 @@ export function IssueLine({
   const openProperty = usePropertyPicker();
   const assignee = issue.assignee_id ? data.personLabel(issue.assignee_id) : null;
   return (
-    <li className="group flex h-9 items-center gap-2 border-b border-line px-2 last:border-b-0 hover:bg-white/[0.025]">
+    <li className="group flex h-9 items-center gap-2 border-b border-line px-2 last:border-b-0 hover:bg-fg-strong/[0.025]">
       <button
         type="button"
         aria-label={`Change status (${issue.status})`}
         onClick={(event) => openProperty("status", [issue], event.currentTarget)}
-        className="flex size-6 shrink-0 items-center justify-center rounded hover:bg-white/[0.06]"
+        className="flex size-6 shrink-0 items-center justify-center rounded hover:bg-fg-strong/[0.06]"
       >
         <StatusIcon name={issue.status} />
       </button>
@@ -54,7 +54,7 @@ export function IssueLine({
           aria-label={removeLabel}
           title={removeLabel}
           onClick={onRemove}
-          className="flex size-6 shrink-0 items-center justify-center rounded text-fg-subtle opacity-0 group-hover:opacity-100 hover:bg-white/[0.06] hover:text-fg focus-visible:opacity-100 pointer-coarse:opacity-100"
+          className="flex size-6 shrink-0 items-center justify-center rounded text-fg-subtle opacity-0 group-hover:opacity-100 hover:bg-fg-strong/[0.06] hover:text-fg focus-visible:opacity-100 pointer-coarse:opacity-100"
         >
           <X className="size-3.5" />
         </button>

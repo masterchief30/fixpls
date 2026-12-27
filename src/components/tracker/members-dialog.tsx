@@ -169,7 +169,7 @@ function Members({ startInviting }: { startInviting: boolean }) {
         <div className="flex-1" />
         <DialogPrimitive.Close
           aria-label="Close"
-          className="flex size-7 items-center justify-center rounded-md text-fg-subtle hover:bg-white/[0.05] hover:text-fg"
+          className="flex size-7 items-center justify-center rounded-md text-fg-subtle hover:bg-fg-strong/[0.05] hover:text-fg"
         >
           <X className="size-4" />
         </DialogPrimitive.Close>
@@ -301,7 +301,7 @@ function MemberRow({ member, lastSignIn }: { member: Member; lastSignIn: string 
         <button
           type="button"
           onClick={() => setConfirming(false)}
-          className="h-7 rounded-md px-2.5 text-[12.5px] text-fg-muted hover:bg-white/[0.05] hover:text-fg"
+          className="h-7 rounded-md px-2.5 text-[12.5px] text-fg-muted hover:bg-fg-strong/[0.05] hover:text-fg"
         >
           Cancel
         </button>
@@ -323,7 +323,7 @@ function MemberRow({ member, lastSignIn }: { member: Member; lastSignIn: string 
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5">
           <span className="truncate text-[13px] text-fg-strong">{name}</span>
-          {me && <span className="shrink-0 rounded bg-white/[0.07] px-1 text-[10.5px] leading-4 text-fg-muted">You</span>}
+          {me && <span className="shrink-0 rounded bg-fg-strong/[0.07] px-1 text-[10.5px] leading-4 text-fg-muted">You</span>}
         </div>
         <div className="truncate text-[12px] text-fg-subtle">{[email, company].filter(Boolean).join(" · ")}</div>
       </div>
@@ -343,7 +343,7 @@ function MemberRow({ member, lastSignIn }: { member: Member; lastSignIn: string 
               onSelect: (value) => void changeRole(value === "admin" ? "admin" : "member"),
             })
           }
-          className="inline-flex h-7 w-[96px] shrink-0 items-center justify-between gap-1 rounded-md border border-line-strong px-2 text-[12.5px] text-fg hover:bg-white/[0.05] disabled:opacity-50"
+          className="inline-flex h-7 w-[96px] shrink-0 items-center justify-between gap-1 rounded-md border border-line-strong px-2 text-[12.5px] text-fg hover:bg-fg-strong/[0.05] disabled:opacity-50"
         >
           {ROLE_LABEL[role]}
           <ChevronDown className="size-3.5 text-fg-subtle" />
@@ -362,7 +362,7 @@ function MemberRow({ member, lastSignIn }: { member: Member; lastSignIn: string 
             <DropdownMenuTrigger
               aria-label={`Actions for ${name}`}
               disabled={busy}
-              className="flex size-7 shrink-0 items-center justify-center rounded-md text-fg-subtle hover:bg-white/[0.05] hover:text-fg data-popup-open:bg-white/[0.06]"
+              className="flex size-7 shrink-0 items-center justify-center rounded-md text-fg-subtle hover:bg-fg-strong/[0.05] hover:text-fg data-popup-open:bg-fg-strong/[0.06]"
             >
               <MoreHorizontal className="size-4" />
             </DropdownMenuTrigger>
@@ -452,7 +452,7 @@ function InviteRow({ invite, onChanged }: { invite: WorkspaceInvite; onChanged: 
         type="button"
         disabled={busy}
         onClick={() => void resend()}
-        className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-line-strong px-2 text-[12.5px] text-fg-muted hover:bg-white/[0.05] hover:text-fg disabled:opacity-50"
+        className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-line-strong px-2 text-[12.5px] text-fg-muted hover:bg-fg-strong/[0.05] hover:text-fg disabled:opacity-50"
       >
         <RefreshCw className="size-3.5" /> Resend
       </button>
@@ -462,7 +462,7 @@ function InviteRow({ invite, onChanged }: { invite: WorkspaceInvite; onChanged: 
         aria-label={`Cancel the invite to ${invite.email}`}
         title="Cancel invite"
         onClick={() => void cancel()}
-        className="flex size-7 shrink-0 items-center justify-center rounded-md text-fg-subtle hover:bg-white/[0.05] hover:text-fg disabled:opacity-50"
+        className="flex size-7 shrink-0 items-center justify-center rounded-md text-fg-subtle hover:bg-fg-strong/[0.05] hover:text-fg disabled:opacity-50"
       >
         <X className="size-4" />
       </button>
@@ -612,14 +612,14 @@ function InviteForm({ onClose, onInvited }: { onClose: () => void; onInvited: ()
   };
 
   return (
-    <form onSubmit={submit} className="mb-4 rounded-lg border border-line-strong bg-white/[0.02] p-3">
+    <form onSubmit={submit} className="mb-4 rounded-lg border border-line-strong bg-fg-strong/[0.02] p-3">
       <div className="mb-2 flex items-center justify-between">
         <h3 className="text-[13px] font-medium text-fg-strong">Invite people</h3>
         <button
           type="button"
           aria-label="Close the invite form"
           onClick={onClose}
-          className="flex size-6 items-center justify-center rounded text-fg-subtle hover:bg-white/[0.06] hover:text-fg"
+          className="flex size-6 items-center justify-center rounded text-fg-subtle hover:bg-fg-strong/[0.06] hover:text-fg"
         >
           <X className="size-3.5" />
         </button>
@@ -654,7 +654,7 @@ function InviteForm({ onClose, onInvited }: { onClose: () => void; onInvited: ()
               onClick={() => setRole(value)}
               className={cn(
                 "rounded px-2.5 text-[12.5px]",
-                role === value ? "bg-white/[0.09] text-fg-strong" : "text-fg-muted hover:text-fg"
+                role === value ? "bg-fg-strong/[0.09] text-fg-strong" : "text-fg-muted hover:text-fg"
               )}
             >
               {ROLE_LABEL[value]}
@@ -665,7 +665,7 @@ function InviteForm({ onClose, onInvited }: { onClose: () => void; onInvited: ()
           <button
             type="button"
             onClick={(event) => pickCompany(event.currentTarget)}
-            className="inline-flex h-8 max-w-[220px] items-center gap-1.5 rounded-md border border-line-strong px-2.5 text-[12.5px] text-fg hover:bg-white/[0.05]"
+            className="inline-flex h-8 max-w-[220px] items-center gap-1.5 rounded-md border border-line-strong px-2.5 text-[12.5px] text-fg hover:bg-fg-strong/[0.05]"
           >
             <span className="text-fg-subtle">Company</span>
             <span className="truncate">{companyName ?? "None"}</span>

@@ -110,7 +110,7 @@ function NavItem({
       aria-current={active ? "page" : undefined}
       className={cn(
         "flex h-7 w-full items-center gap-2.5 rounded-md px-2 text-left text-[13px] font-medium",
-        active ? "bg-white/[0.07] text-fg-strong" : "text-fg-muted hover:bg-white/[0.04] hover:text-fg"
+        active ? "bg-fg-strong/[0.07] text-fg-strong" : "text-fg-muted hover:bg-fg-strong/[0.04] hover:text-fg"
       )}
     >
       <span className="flex size-4 shrink-0 items-center justify-center">{icon}</span>
@@ -139,7 +139,7 @@ function FavoriteItem({ issue, onOpen }: { issue: Item; onOpen: () => void }) {
         type="button"
         onClick={onOpen}
         title={`${key} ${issue.title}`}
-        className="flex h-7 w-full items-center gap-2.5 rounded-md pr-7 pl-2 text-left text-[13px] font-medium text-fg-muted hover:bg-white/[0.04] hover:text-fg"
+        className="flex h-7 w-full items-center gap-2.5 rounded-md pr-7 pl-2 text-left text-[13px] font-medium text-fg-muted hover:bg-fg-strong/[0.04] hover:text-fg"
       >
         <StatusIcon name={issue.status} size={13} />
         <span className="min-w-0 flex-1 truncate">{issue.title}</span>
@@ -149,7 +149,7 @@ function FavoriteItem({ issue, onOpen }: { issue: Item; onOpen: () => void }) {
         aria-label={`Remove ${key} from favourites`}
         title="Remove from favourites"
         onClick={() => void toggleFavorite(issue.id)}
-        className="absolute top-1 right-1 flex size-5 items-center justify-center rounded text-fg-subtle opacity-0 group-hover/fav:opacity-100 hover:bg-white/[0.08] hover:text-fg focus-visible:opacity-100 max-md:opacity-100"
+        className="absolute top-1 right-1 flex size-5 items-center justify-center rounded text-fg-subtle opacity-0 group-hover/fav:opacity-100 hover:bg-fg-strong/[0.08] hover:text-fg focus-visible:opacity-100 max-md:opacity-100"
       >
         <X className="size-3.5" />
       </button>
@@ -180,7 +180,7 @@ function SavedViewItem({
         onClick={onOpen}
         className={cn(
           "flex h-7 w-full items-center gap-2.5 rounded-md pr-8 pl-2 text-left text-[13px] font-medium",
-          active ? "bg-white/[0.07] text-fg-strong" : "text-fg-muted hover:bg-white/[0.04] hover:text-fg"
+          active ? "bg-fg-strong/[0.07] text-fg-strong" : "text-fg-muted hover:bg-fg-strong/[0.04] hover:text-fg"
         )}
       >
         <Icon className="size-3.5 shrink-0" />
@@ -189,7 +189,7 @@ function SavedViewItem({
       <DropdownMenu>
         <DropdownMenuTrigger
           aria-label={`${view.name} options`}
-          className="absolute top-1 right-1 flex size-5 items-center justify-center rounded text-fg-subtle opacity-0 group-hover/view:opacity-100 hover:bg-white/[0.08] hover:text-fg focus-visible:opacity-100 data-popup-open:opacity-100 max-md:opacity-100"
+          className="absolute top-1 right-1 flex size-5 items-center justify-center rounded text-fg-subtle opacity-0 group-hover/view:opacity-100 hover:bg-fg-strong/[0.08] hover:text-fg focus-visible:opacity-100 data-popup-open:opacity-100 max-md:opacity-100"
         >
           <MoreHorizontal className="size-3.5" />
         </DropdownMenuTrigger>
@@ -278,7 +278,7 @@ export function TrackerSidebar({
       >
         <div className="flex items-center gap-1">
           <DropdownMenu>
-            <DropdownMenuTrigger className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 text-left hover:bg-white/[0.04] data-popup-open:bg-white/[0.06]">
+            <DropdownMenuTrigger className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 text-left hover:bg-fg-strong/[0.04] data-popup-open:bg-fg-strong/[0.06]">
               <WorkspaceBadge name={data.workspace.name} />
               <span className="min-w-0 truncate font-semibold text-fg-strong">{data.workspace.name}</span>
               <ChevronDown className="size-3 shrink-0 text-fg-subtle" />
@@ -311,7 +311,7 @@ export function TrackerSidebar({
             type="button"
             onClick={go(onSearch)}
             aria-label="Search and commands"
-            className="flex size-7 items-center justify-center rounded-md text-fg-muted hover:bg-white/[0.05] hover:text-fg"
+            className="flex size-7 items-center justify-center rounded-md text-fg-muted hover:bg-fg-strong/[0.05] hover:text-fg"
           >
             <Search className="size-4" />
           </button>
@@ -320,7 +320,7 @@ export function TrackerSidebar({
             onClick={go(onCreate)}
             aria-label="New issue"
             title="New issue (C)"
-            className="flex size-7 items-center justify-center rounded-md border border-line-strong bg-white/[0.03] text-fg hover:bg-white/[0.07]"
+            className="flex size-7 items-center justify-center rounded-md border border-line-strong bg-fg-strong/[0.03] text-fg hover:bg-fg-strong/[0.07]"
           >
             <SquarePen className="size-3.5" />
           </button>
@@ -387,7 +387,7 @@ export function TrackerSidebar({
               onClick={go(onNewView)}
               aria-label="Save current view"
               title="Save current view"
-              className="flex size-5 items-center justify-center rounded text-fg-subtle opacity-0 transition-opacity group-hover/views:opacity-100 hover:bg-white/[0.06] hover:text-fg focus-visible:opacity-100 max-md:opacity-100"
+              className="flex size-5 items-center justify-center rounded text-fg-subtle opacity-0 transition-opacity group-hover/views:opacity-100 hover:bg-fg-strong/[0.06] hover:text-fg focus-visible:opacity-100 max-md:opacity-100"
             >
               <Plus className="size-3.5" />
             </button>
@@ -397,7 +397,7 @@ export function TrackerSidebar({
               <button
                 type="button"
                 onClick={go(onNewView)}
-                className="flex h-7 w-full items-center gap-2.5 rounded-md px-2 text-left text-[12.5px] text-fg-subtle hover:bg-white/[0.04] hover:text-fg-muted"
+                className="flex h-7 w-full items-center gap-2.5 rounded-md px-2 text-left text-[12.5px] text-fg-subtle hover:bg-fg-strong/[0.04] hover:text-fg-muted"
               >
                 <Plus className="size-3.5" /> Save current view
               </button>
@@ -433,7 +433,7 @@ export function TrackerSidebar({
         <button
           type="button"
           onClick={go(onShortcuts)}
-          className="flex h-7 w-full items-center gap-2.5 rounded-md px-2 text-left text-[12.5px] text-fg-subtle hover:bg-white/[0.04] hover:text-fg-muted"
+          className="flex h-7 w-full items-center gap-2.5 rounded-md px-2 text-left text-[12.5px] text-fg-subtle hover:bg-fg-strong/[0.04] hover:text-fg-muted"
         >
           <Keyboard className="size-3.5" />
           <span className="flex-1">Keyboard shortcuts</span>
@@ -447,7 +447,7 @@ export function TrackerSidebar({
           aria-current={active === "settings" ? "page" : undefined}
           className={cn(
             "group/me mt-1 flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[12.5px]",
-            active === "settings" ? "bg-white/[0.07] text-fg-strong" : "text-fg-muted hover:bg-white/[0.04] hover:text-fg"
+            active === "settings" ? "bg-fg-strong/[0.07] text-fg-strong" : "text-fg-muted hover:bg-fg-strong/[0.04] hover:text-fg"
           )}
         >
           <Avatar name={myName} seed={data.currentUser.id} size={18} />

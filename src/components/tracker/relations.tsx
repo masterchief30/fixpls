@@ -130,7 +130,7 @@ export function RelationsSection({ issue, onOpenIssue }: { issue: Item; onOpenIs
           type="button"
           onClick={() => setCollapsed((c) => !c)}
           aria-expanded={!collapsed}
-          className="-ml-1.5 flex h-7 items-center gap-1.5 rounded-md px-1.5 text-[13px] font-medium text-fg-strong hover:bg-white/[0.04]"
+          className="-ml-1.5 flex h-7 items-center gap-1.5 rounded-md px-1.5 text-[13px] font-medium text-fg-strong hover:bg-fg-strong/[0.04]"
         >
           <ChevronRight className={cn("size-3.5 text-fg-subtle transition-transform", !collapsed && "rotate-90")} />
           Relations
@@ -143,7 +143,7 @@ export function RelationsSection({ issue, onOpenIssue }: { issue: Item; onOpenIs
           aria-label="Add relation"
           title="Add relation"
           onClick={() => addRef.current && pickRelation([issue], addRef.current)}
-          className="flex size-7 items-center justify-center rounded-md text-fg-muted hover:bg-white/[0.05] hover:text-fg"
+          className="flex size-7 items-center justify-center rounded-md text-fg-muted hover:bg-fg-strong/[0.05] hover:text-fg"
         >
           <Plus className="size-4" />
         </button>
@@ -165,7 +165,7 @@ export function RelationsSection({ issue, onOpenIssue }: { issue: Item; onOpenIs
                     return (
                       <li
                         key={entry.relation.id}
-                        className="group flex h-9 items-center gap-2 border-b border-line px-2 last:border-b-0 hover:bg-white/[0.025]"
+                        className="group flex h-9 items-center gap-2 border-b border-line px-2 last:border-b-0 hover:bg-fg-strong/[0.025]"
                       >
                         <button
                           type="button"
@@ -188,7 +188,7 @@ export function RelationsSection({ issue, onOpenIssue }: { issue: Item; onOpenIs
                           aria-label={`Remove ${relationLabel(group.kind).toLowerCase()} ${key}`}
                           title="Remove relation"
                           onClick={() => void removeRelation(entry.relation)}
-                          className="flex size-6 shrink-0 items-center justify-center rounded text-fg-subtle opacity-0 group-hover:opacity-100 hover:bg-white/[0.06] hover:text-fg focus-visible:opacity-100 pointer-coarse:opacity-100"
+                          className="flex size-6 shrink-0 items-center justify-center rounded text-fg-subtle opacity-0 group-hover:opacity-100 hover:bg-fg-strong/[0.06] hover:text-fg focus-visible:opacity-100 pointer-coarse:opacity-100"
                         >
                           <X className="size-3.5" />
                         </button>

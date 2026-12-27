@@ -46,7 +46,7 @@ export function BulkBar({
             onClick={onClear}
             aria-label="Clear selection"
             title="Clear selection (Esc)"
-            className="flex size-5 items-center justify-center rounded text-fg-subtle hover:bg-white/[0.06] hover:text-fg"
+            className="flex size-5 items-center justify-center rounded text-fg-subtle hover:bg-fg-strong/[0.06] hover:text-fg"
           >
             <X className="size-3.5" />
           </button>
@@ -60,7 +60,7 @@ export function BulkBar({
             onClick={(event) => onPick(action.kind, event.currentTarget)}
             title={action.shortcut ? `${action.label} (${action.shortcut})` : action.label}
             className={cn(
-              "h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-fg-muted hover:bg-white/[0.06] hover:text-fg",
+              "h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-fg-muted hover:bg-fg-strong/[0.06] hover:text-fg",
               action.wide ? "hidden lg:flex" : "flex"
             )}
           >

@@ -48,7 +48,7 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
-/* Tracker surface tokens (Linear-style dark palette). */
+/* Tracker surfaces default to dark. */
 @theme {
   --color-app: #08090a;
   --color-panel: #0f1011;
@@ -64,6 +64,24 @@
   --color-fg-subtle: #62666d;
   --color-brand: #5e6ad2;
   --color-brand-hover: #6e79d6;
+}
+
+/* Translucent highlights use the opposite ink in light mode. */
+.light {
+  --color-app: #f5f6f8;
+  --color-panel: #ffffff;
+  --color-elevated: #f9fafb;
+  --color-hover: #eef0f4;
+  --color-focus: #e5e8ef;
+  --color-overlay: #ffffff;
+  --color-line: #e3e5ea;
+  --color-line-strong: #cdd1da;
+  --color-fg: #303440;
+  --color-fg-strong: #151821;
+  --color-fg-muted: #596170;
+  --color-fg-subtle: #687081;
+  --color-brand: #505bc4;
+  --color-brand-hover: #414cae;
 }
 
 :root {
@@ -142,9 +160,7 @@
     @apply border-border outline-ring/50;
   }
   body {
-    @apply bg-background text-foreground;
-  }
-  .dark body {
+    @apply text-foreground;
     background-color: var(--color-app);
   }
   html {
@@ -153,7 +169,7 @@
   }
   * {
     scrollbar-width: thin;
-    scrollbar-color: #2a2c31 transparent;
+    scrollbar-color: var(--color-line-strong) transparent;
   }
   ::selection {
     background-color: rgb(94 106 210 / 0.4);

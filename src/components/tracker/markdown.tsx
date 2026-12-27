@@ -107,7 +107,7 @@ function IssueMention({ issueKey, ctx }: { issueKey: string; ctx: RenderContext 
         event.preventDefault();
         ctx.onOpenIssue(issue);
       }}
-      className="mx-px inline-flex max-w-[320px] items-baseline gap-1 rounded-[5px] bg-white/[0.06] px-1.5 align-baseline text-[0.93em] text-fg-strong no-underline hover:bg-white/[0.1]"
+      className="mx-px inline-flex max-w-[320px] items-baseline gap-1 rounded-[5px] bg-fg-strong/[0.06] px-1.5 align-baseline text-[0.93em] text-fg-strong no-underline hover:bg-fg-strong/[0.1]"
     >
       <StatusIcon name={issue.status} size={11} className="translate-y-[1px] self-center" />
       <span className="shrink-0 text-fg-muted">{issueKey}</span>
@@ -164,7 +164,7 @@ const components: Components = {
     </pre>
   ),
   code: ({ children, className }) => (
-    <code className={cn("rounded bg-white/[0.07] px-[5px] py-px font-mono text-[0.88em] text-fg-strong", className)}>{children}</code>
+    <code className={cn("rounded bg-fg-strong/[0.07] px-[5px] py-px font-mono text-[0.88em] text-fg-strong", className)}>{children}</code>
   ),
   ul: ({ children }) => <ul className={cn(block, "list-disc space-y-0.5 pl-5")}>{children}</ul>,
   ol: ({ children, start }) => <ol start={start} className={cn(block, "list-decimal space-y-0.5 pl-5")}>{children}</ol>,

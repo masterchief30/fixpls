@@ -51,7 +51,7 @@ export function PageHeader({
         type="button"
         onClick={onOpenSidebar}
         aria-label="Open sidebar"
-        className="flex size-7 shrink-0 items-center justify-center rounded-md text-fg-muted hover:bg-white/[0.05] hover:text-fg md:hidden"
+        className="flex size-7 shrink-0 items-center justify-center rounded-md text-fg-muted hover:bg-fg-strong/[0.05] hover:text-fg md:hidden"
       >
         <Menu className="size-4" />
       </button>
@@ -88,7 +88,7 @@ export function SubscribeButton({ kind, id }: { kind: PageKind; id: string }) {
         (subscribed ? `Stop getting notified about this ${kind}` : `Get notified about ${what}`) +
         (subscribers.length ? `\nSubscribers: ${subscribers.map((user) => data.personLabel(user)).join(", ")}` : "")
       }
-      className="flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-[12.5px] text-fg-muted hover:bg-white/[0.05] hover:text-fg"
+      className="flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-[12.5px] text-fg-muted hover:bg-fg-strong/[0.05] hover:text-fg"
     >
       {subscribed ? <BellOff className="size-3.5" /> : <Bell className="size-3.5" />}
       <span className="hidden sm:inline">{subscribed ? "Unsubscribe" : "Subscribe"}</span>
@@ -112,7 +112,7 @@ export function PrimaryButton({ onClick, children }: { onClick: () => void; chil
 export function PlanningEmpty({ icon, title, text, children }: { icon: ReactNode; title: string; text: string; children?: ReactNode }) {
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
-      <div className="flex size-12 items-center justify-center rounded-xl border border-line-strong bg-white/[0.02] text-fg-subtle">
+      <div className="flex size-12 items-center justify-center rounded-xl border border-line-strong bg-fg-strong/[0.02] text-fg-subtle">
         {icon}
       </div>
       <p className="text-[14px] font-medium text-fg-strong">{title}</p>
@@ -177,7 +177,7 @@ export function PropAction({
       type="button"
       onClick={(event) => onClick(event.currentTarget)}
       className={cn(
-        "-ml-1.5 flex h-7 max-w-full items-center gap-2 rounded-md px-1.5 text-[13px] hover:bg-white/[0.05] focus-visible:ring-1 focus-visible:ring-brand focus-visible:outline-none",
+        "-ml-1.5 flex h-7 max-w-full items-center gap-2 rounded-md px-1.5 text-[13px] hover:bg-fg-strong/[0.05] focus-visible:ring-1 focus-visible:ring-brand focus-visible:outline-none",
         muted ? "text-fg-muted" : "text-fg"
       )}
     >
@@ -341,7 +341,7 @@ export function IssuesSection({
           <button
             type="button"
             onClick={onOpenAsView}
-            className="h-7 rounded-md px-2 text-[12.5px] text-fg-muted hover:bg-white/[0.05] hover:text-fg"
+            className="h-7 rounded-md px-2 text-[12.5px] text-fg-muted hover:bg-fg-strong/[0.05] hover:text-fg"
           >
             Open as view
           </button>
@@ -387,7 +387,7 @@ export function AnchorButton({ label, onClick, children }: { label: string; onCl
       aria-label={label}
       title={label}
       onClick={(event) => onClick(event.currentTarget)}
-      className="flex size-7 items-center justify-center rounded-md text-fg-muted hover:bg-white/[0.05] hover:text-fg"
+      className="flex size-7 items-center justify-center rounded-md text-fg-muted hover:bg-fg-strong/[0.05] hover:text-fg"
     >
       {children}
     </button>
@@ -437,7 +437,7 @@ export function DocumentRow({
   const editor = document.updated_by ?? document.created_by;
   return (
     <li className="border-b border-line last:border-b-0">
-      <button type="button" onClick={onOpen} className="flex h-10 w-full items-center gap-2.5 px-3 text-left hover:bg-white/[0.025]">
+      <button type="button" onClick={onOpen} className="flex h-10 w-full items-center gap-2.5 px-3 text-left hover:bg-fg-strong/[0.025]">
         <DocumentIcon className="text-fg-muted" />
         <span className="min-w-0 flex-1 truncate text-[13px] text-fg-strong">{document.title}</span>
         {place}
@@ -471,7 +471,7 @@ export function LinkedRow({
   removeLabel?: string;
 }) {
   return (
-    <li className="group flex h-10 items-center border-b border-line pr-2 last:border-b-0 hover:bg-white/[0.025]">
+    <li className="group flex h-10 items-center border-b border-line pr-2 last:border-b-0 hover:bg-fg-strong/[0.025]">
       <button type="button" onClick={onOpen} className="flex h-full min-w-0 flex-1 items-center gap-2.5 pl-3 text-left">
         {icon}
         <span className="min-w-0 flex-1 truncate text-[13px] text-fg-strong">{name}</span>
