@@ -258,7 +258,7 @@ function Connected({
           </li>
           <li>
             Or paste a pull request&apos;s address under <span className="text-fg">GitHub</span> in the issue&apos;s sidebar. Addresses in
-            an issue&apos;s description are linked too, but don&apos;t move the issue.
+            an issue&apos;s description move it only if the title also names the pull request (for example, “PR 91”).
           </li>
         </ul>
       </Step>

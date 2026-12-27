@@ -22,7 +22,7 @@ export function PullRequestIcon({ state, className }: { state: PullRequestState;
 
 function describe(pr: PullRequest) {
   const parts = [pullRequestRef(pr), pr.author && `by ${pr.author}`, pr.branch && `from ${pr.branch}`].filter(Boolean);
-  const status = pr.state === "unknown" ? "Its status shows after its next update on GitHub." : PULL_REQUEST_STATE[pr.state].label;
+  const status = pr.state === "unknown" ? "Waiting for a GitHub update." : PULL_REQUEST_STATE[pr.state].label;
   const effect = pr.closes ? "Merging it completes this issue." : "Linked only: merging it won't complete this issue.";
   return `${parts.join(" ")}\n${status}\n${effect}`;
 }

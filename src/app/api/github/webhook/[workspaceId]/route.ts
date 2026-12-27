@@ -19,6 +19,7 @@ interface PullRequestPayload {
     draft?: boolean;
     merged?: boolean;
     merged_at: string | null;
+    updated_at?: string;
     head?: { ref?: string };
     user?: { login?: string };
   };
@@ -111,6 +112,9 @@ async function syncPullRequest(supabase: SupabaseClient, integration: GithubInte
       .eq("number", pr.number),
     supabase.from("statuses").select("name, sort_order").eq("workspace_id", workspaceId),
   ]);
+  for (const result of [workspaceRes, existingRes, statusesRes]) {
+    if (result.error) throw new Error(result.error.message);
+  }
   const workspace = workspaceRes.data as { name: string } | null;
   const existing = (existingRes.data ?? []) as { item_id: string; closes: boolean }[];
   const statuses = (statusesRes.data ?? []) as { name: string; sort_order: number }[];
@@ -122,7 +126,6 @@ async function syncPullRequest(supabase: SupabaseClient, integration: GithubInte
     body: pr.body,
   });
   const linkedIds = existing.map((row) => row.item_id);
-  if (refs.size === 0 && linkedIds.length === 0) return [];
 
   type LinkedItem = { id: string; item_number: number; status: string };
   const columns = "id, item_number, status";
@@ -132,9 +135,10 @@ async function syncPullRequest(supabase: SupabaseClient, integration: GithubInte
       : null,
     linkedIds.length ? supabase.from("items").select(columns).eq("workspace_id", workspaceId).in("id", linkedIds) : null,
   ]);
+  if (mentioned?.error) throw new Error(mentioned.error.message);
+  if (alreadyLinked?.error) throw new Error(alreadyLinked.error.message);
   const items = new Map<string, LinkedItem>();
   for (const item of [...(mentioned?.data ?? []), ...(alreadyLinked?.data ?? [])] as LinkedItem[]) items.set(item.id, item);
-  if (items.size === 0) return [];
 
   const links = [...items.values()].map((item) => {
     const closes = refs.get(item.item_number) ?? existing.find((row) => row.item_id === item.id)?.closes ?? true;
@@ -150,6 +154,7 @@ async function syncPullRequest(supabase: SupabaseClient, integration: GithubInte
 
   const loggedEvent =
     payload.action === "closed" ? (state === "merged" ? "merged" : "closed") : payload.action === "reopened" ? "reopened" : null;
+  // Record even unlinked PRs so a link added after the merge has current state.
   const { error } = await supabase.rpc("github_record_pull_request", {
     p_workspace_id: workspaceId,
     p_pull_request: {
@@ -161,6 +166,7 @@ async function syncPullRequest(supabase: SupabaseClient, integration: GithubInte
       branch: pr.head?.ref ?? null,
       author: pr.user?.login ?? null,
       merged_at: pr.merged_at,
+      updated_at: pr.updated_at,
     },
     p_links: links,
     p_event: loggedEvent,

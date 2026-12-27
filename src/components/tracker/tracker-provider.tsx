@@ -474,6 +474,7 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
   const pending = useRef(new Map<string, { patch: IssuePatch; settledAt: number | null }>());
   const clock = useRef(0);
 
+  const lastItemsRead = useRef(0);
   const refetchItems = useCallback(async () => {
     const startedAt = ++clock.current;
     const { data: rows, error } = await supabase.from("items").select("*").eq("workspace_id", workspaceId);
@@ -481,6 +482,8 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
       console.error("Failed to fetch issues:", error.message);
       return;
     }
+    if (startedAt < lastItemsRead.current) return;
+    lastItemsRead.current = startedAt;
     for (const [id, entry] of pending.current) {
       if (entry.settledAt !== null && entry.settledAt < startedAt) pending.current.delete(id);
     }
@@ -544,9 +547,11 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
     if (!error && rows) setRelations(rows as ItemRelation[]);
   }, [supabase, workspaceId]);
 
+  const pullRead = useRef(0);
   const refetchPullRequests = useCallback(async () => {
+    const read = ++pullRead.current;
     const { data: rows, error } = await supabase.from("pull_requests").select("*").eq("workspace_id", workspaceId);
-    if (!error && rows) setPullRequests(rows as PullRequest[]);
+    if (!error && rows && read === pullRead.current) setPullRequests(rows as PullRequest[]);
   }, [supabase, workspaceId]);
 
   const refetchGithubIssues = useCallback(async () => {
@@ -1280,6 +1285,21 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
     refetchSubscriptions,
   ]);
 
+  // Realtime does not replay changes missed while a tab was asleep.
+  useEffect(() => {
+    const catchUp = () => {
+      if (document.visibilityState !== "visible") return;
+      void refetchPullRequests();
+      void refetchItems();
+    };
+    document.addEventListener("visibilitychange", catchUp);
+    window.addEventListener("online", catchUp);
+    return () => {
+      document.removeEventListener("visibilitychange", catchUp);
+      window.removeEventListener("online", catchUp);
+    };
+  }, [refetchItems, refetchPullRequests]);
+
   // Its own channel, so a database without migration 0019 can't break the others.
   useEffect(() => {
     const channel = supabase
@@ -1291,7 +1311,9 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
       )
       // Deletes carry only the row's id, so they never match the filter above.
       .on("postgres_changes", { event: "DELETE", schema: "public", table: "pull_requests" }, () => refetchPullRequests())
-      .subscribe();
+      .subscribe((status: string) => {
+        if (status === "SUBSCRIBED") void refetchPullRequests();
+      });
     return () => {
       supabase.removeChannel(channel);
     };
@@ -1354,7 +1376,9 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
         { event: "*", schema: "public", table: "workspace_members", filter: `workspace_id=eq.${workspaceId}` },
         () => refetchMembers()
       )
-      .subscribe();
+      .subscribe((status: string) => {
+        if (status === "SUBSCRIBED") void refetchItems();
+      });
 
     return () => {
       supabase.removeChannel(channel);
