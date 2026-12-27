@@ -22,6 +22,7 @@ export type ActivityActionType =
   | "archive_change"
   | "relation_change"
   | "pull_request"
+  | "github_issue"
   | "project_change";
 
 export type ProjectStatus = "backlog" | "planned" | "in_progress" | "paused" | "completed" | "canceled";
@@ -644,10 +645,12 @@ export interface Database {
           number: number;
           title: string;
           url: string;
-          state: "open" | "draft" | "merged" | "closed";
+          state: "open" | "draft" | "merged" | "closed" | "unknown";
           branch: string | null;
           author: string | null;
           closes: boolean;
+          /** False when only the issue's description links it; its status then stays as it is. */
+          moves_status: boolean;
           merged_at: string | null;
           created_at: string;
           updated_at: string;
@@ -660,10 +663,11 @@ export interface Database {
           number: number;
           title: string;
           url: string;
-          state: "open" | "draft" | "merged" | "closed";
+          state: "open" | "draft" | "merged" | "closed" | "unknown";
           branch?: string | null;
           author?: string | null;
           closes?: boolean;
+          moves_status?: boolean;
           merged_at?: string | null;
           created_at?: string;
           updated_at?: string;
@@ -671,13 +675,28 @@ export interface Database {
         Update: {
           title?: string;
           url?: string;
-          state?: "open" | "draft" | "merged" | "closed";
+          state?: "open" | "draft" | "merged" | "closed" | "unknown";
           branch?: string | null;
           author?: string | null;
           closes?: boolean;
+          moves_status?: boolean;
           merged_at?: string | null;
           updated_at?: string;
         };
+      };
+      github_issues: {
+        Row: {
+          id: string;
+          workspace_id: string;
+          item_id: string;
+          repository: string;
+          number: number;
+          url: string;
+          created_at: string;
+        };
+        /** Written only through link_github and unlink_github. */
+        Insert: never;
+        Update: never;
       };
       workspace_invites: {
         Row: {
@@ -960,6 +979,22 @@ export interface Database {
           p_token_hash: string;
         };
         Returns: string | null;
+      };
+      link_github: {
+        Args: {
+          p_item_id: string;
+          p_kind: string;
+          p_repository: string;
+          p_number: number;
+        };
+        Returns: boolean;
+      };
+      unlink_github: {
+        Args: {
+          p_kind: string;
+          p_id: string;
+        };
+        Returns: boolean;
       };
       resolve_company_for_email: {
         Args: {

@@ -15,6 +15,7 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronUp,
+  CircleDot,
   GitBranch,
   Link2,
   ListPlus,
@@ -31,7 +32,7 @@ import {
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
-import { pullRequestUrlFromRef } from "@/lib/github";
+import { githubUrlFromRef } from "@/lib/github";
 import type { ActivityLog, Comment, CommentReaction, Item } from "@/lib/types";
 import {
   RELATION_KINDS,
@@ -60,7 +61,7 @@ import { usePicker } from "./picker";
 import { InitiativeIcon, ProjectIcon, ProjectStatusIcon } from "./planning-icons";
 import { useApplyUpdates, usePropertyPicker, type PropertyKind } from "./properties";
 import { IssueLine } from "./issue-line";
-import { PullRequestIcon, PullRequestsSection } from "./pull-requests";
+import { GithubSection, PullRequestIcon } from "./pull-requests";
 import { RELATION_STYLE, RelationsSection, useRelationPicker } from "./relations";
 import { toast } from "./toaster";
 import { useTracker, useTrackerActions } from "./tracker-provider";
@@ -273,7 +274,6 @@ export function IssueView({
             />
             <SubIssues issue={issue} onOpenIssue={onOpenIssue} onCreateSubIssue={onCreateSubIssue} />
             <RelationsSection issue={issue} onOpenIssue={onOpenIssue} />
-            <PullRequestsSection issue={issue} />
             <div className="mt-6 rounded-lg border border-line px-3 py-2 lg:hidden">
               <PropertiesPanel
                 issue={issue}
@@ -578,6 +578,8 @@ function PropertiesPanel({
         </button>
       </PropRow>
 
+      <GithubSection key={issue.id} issue={issue} />
+
       <div className="col-span-full mt-4 mb-1 border-t border-line pt-4 text-[12px] font-medium text-fg-subtle">Reporter</div>
       <PropRow label="Name">
         <GhostInput
@@ -702,9 +704,11 @@ function describeActivity(entry: ActivityLog): ReactNode {
         </>
       );
     }
-    case "pull_request": {
+    case "pull_request":
+    case "github_issue": {
+      const kind = entry.action_type === "github_issue" ? "issue" : "pull_request";
       const ref = entry.to_value ?? "";
-      const url = pullRequestUrlFromRef(ref);
+      const url = githubUrlFromRef(ref, kind);
       const link = url ? (
         <a href={url} target="_blank" rel="noreferrer" className="text-fg-muted underline-offset-2 hover:text-fg hover:underline">
           {ref}
@@ -712,8 +716,8 @@ function describeActivity(entry: ActivityLog): ReactNode {
       ) : (
         strong(ref)
       );
-      const verb = { linked: "linked", merged: "merged", closed: "closed", reopened: "reopened" }[entry.from_value ?? ""] ?? "updated";
-      return <>{verb} pull request {link}</>;
+      const verb = { linked: "linked", unlinked: "unlinked", merged: "merged", closed: "closed", reopened: "reopened" }[entry.from_value ?? ""] ?? "updated";
+      return <>{verb} {kind === "issue" ? "GitHub issue" : "pull request"} {link}</>;
     }
     default:
       return "updated the issue";
@@ -742,6 +746,7 @@ function ActivityIcon({ entry }: { entry: ActivityLog }) {
     const state = entry.from_value === "merged" ? "merged" : entry.from_value === "closed" ? "closed" : "open";
     return <PullRequestIcon state={state} className="size-3" />;
   }
+  if (entry.action_type === "github_issue") return <CircleDot className="size-3 text-fg-subtle" />;
   if (entry.action_type === "relation_change") {
     const relation = parseRelationValue(entry.to_value ?? entry.from_value);
     return relation ? <RelationIcon kind={relation.kind} className="size-3" /> : <Link2 className="size-3 text-fg-subtle" />;

@@ -202,6 +202,7 @@ function printIssue(issue) {
   section("Sub-issues", issue.sub_issues, (sub) => `${sub.key}  ${sub.status}  ${sub.title}`);
   section("Relations", issue.relations, (rel) => `${rel.relation.replace(/_/g, " ")} ${rel.key}  ${rel.status}  ${rel.title}`);
   section("Pull requests", issue.pull_requests, (pr) => `${pr.repository}#${pr.number}  ${pr.state}  ${pr.title}`);
+  section("GitHub issues", issue.github_issues, (row) => `${row.repository}#${row.number}  ${row.url}`);
   for (const comment of issue.comments ?? []) {
     console.log(`\n--- ${name(comment.author) || "Someone"}, ${comment.created_at.slice(0, 16).replace("T", " ")}`);
     console.log(comment.body);

@@ -106,7 +106,8 @@ async function syncPullRequest(supabase: SupabaseClient, integration: GithubInte
       .from("pull_requests")
       .select("item_id, closes")
       .eq("workspace_id", workspaceId)
-      .eq("repository", repository)
+      // Someone may have linked it with different capitals. ilike treats % and _ as wildcards.
+      .ilike("repository", repository.replace(/[\\%_]/g, "\\$&"))
       .eq("number", pr.number),
     supabase.from("statuses").select("name, sort_order").eq("workspace_id", workspaceId),
   ]);
@@ -138,7 +139,13 @@ async function syncPullRequest(supabase: SupabaseClient, integration: GithubInte
   const links = [...items.values()].map((item) => {
     const closes = refs.get(item.item_number) ?? existing.find((row) => row.item_id === item.id)?.closes ?? true;
     const target = targetStatus(integration, state, payload.action, closes);
-    return { item_id: item.id, closes, status: forwardStatus(item.status, target, statuses) };
+    return {
+      item_id: item.id,
+      closes,
+      status: forwardStatus(item.status, target, statuses),
+      // Left out otherwise: the database then ignores the status for links that only come from a description.
+      ...(refs.has(item.item_number) && { moves_status: true }),
+    };
   });
 
   const loggedEvent =
