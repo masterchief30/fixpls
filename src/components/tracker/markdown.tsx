@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, Children, createContext, useContext, useMemo, type ReactNode } from "react";
+import { memo, Children, createContext, useContext, isValidElement, useMemo, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Check } from "lucide-react";
@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import type { Item } from "@/lib/types";
 import { MENTION_BOUNDARY, MENTION_TOKEN, attachmentIdFromUrl, personName, resolveMention } from "@/lib/tracker";
 import { AttachmentImage, AttachmentLink } from "./attachments";
+import { MermaidDiagram } from "./mermaid-diagram";
 import { StatusIcon } from "./icons";
 import { useTracker, type Member } from "./tracker-provider";
 
@@ -158,11 +159,23 @@ const components: Components = {
   blockquote: ({ children }) => (
     <blockquote className={cn(block, "border-l-2 border-line-strong pl-3 text-fg-muted")}>{children}</blockquote>
   ),
-  pre: ({ children }) => (
-    <pre className={cn(block, "overflow-x-auto rounded-md border border-line bg-panel px-3 py-2 text-[12.5px] leading-5 [&>code]:bg-transparent [&>code]:p-0 [&>code]:text-[inherit]")}>
-      {children}
-    </pre>
-  ),
+  pre: ({ children }) => {
+    const child = Children.toArray(children)[0];
+    if (isValidElement<{ className?: string; children?: ReactNode }>(child)) {
+      const isMermaid = child.props.className?.split(/\s+/).includes("language-mermaid");
+      if (isMermaid) {
+        const source = Children.toArray(child.props.children)
+          .map((part) => (typeof part === "string" ? part : ""))
+          .join("");
+        return <MermaidDiagram source={source} />;
+      }
+    }
+    return (
+      <pre className={cn(block, "overflow-x-auto rounded-md border border-line bg-panel px-3 py-2 text-[12.5px] leading-5 [&>code]:bg-transparent [&>code]:p-0 [&>code]:text-[inherit]")}>
+        {children}
+      </pre>
+    );
+  },
   code: ({ children, className }) => (
     <code className={cn("rounded bg-fg-strong/[0.07] px-[5px] py-px font-mono text-[0.88em] text-fg-strong", className)}>{children}</code>
   ),

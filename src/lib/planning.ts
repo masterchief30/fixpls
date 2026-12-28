@@ -14,6 +14,19 @@ export const INITIATIVE_STATUSES: { value: InitiativeStatus; label: string }[] =
   { value: "completed", label: "Completed" },
 ];
 
+/** Before migration 0031, projects used lifecycle statuses instead of health statuses. */
+export function normalizeProjectStatus(status: string | null | undefined): ProjectStatus {
+  if (status === "on_track" || status === "at_risk" || status === "off_track") return status;
+  if (status === "paused") return "at_risk";
+  if (status === "canceled") return "off_track";
+  return "on_track";
+}
+
+export function normalizeProject<T extends { status: string }>(project: T): T & { status: ProjectStatus } {
+  const status = normalizeProjectStatus(project.status);
+  return status === project.status ? (project as T & { status: ProjectStatus }) : { ...project, status };
+}
+
 export function projectStatusLabel(status: ProjectStatus) {
   return PROJECT_STATUSES.find((s) => s.value === status)?.label ?? status;
 }

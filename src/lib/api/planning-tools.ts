@@ -3,6 +3,7 @@ import {
   PROJECT_STATUSES,
   initiativeIssues,
   isClosedProject,
+  normalizeProject,
   progressOf,
   projectContributors,
   sortInitiatives,
@@ -334,7 +335,7 @@ async function describeInitiative(ctx: ToolContext, ws: Workspace, initiative: I
   ]);
   const projectIds = new Set(links.projects.filter((l) => l.initiative_id === initiative.id).map((l) => l.project_id));
   const itemIds = new Set(links.items.filter((l) => l.initiative_id === initiative.id).map((l) => l.item_id));
-  const projects = sortProjects((check(projectRows, "Couldn't load projects") as Project[]).filter((p) => projectIds.has(p.id)));
+  const projects = sortProjects((check(projectRows, "Couldn't load projects") as Project[]).map(normalizeProject).filter((p) => projectIds.has(p.id)));
   return compact({
     ...summarizeInitiative(ctx, ws, initiative, initiativeIssues(initiative.id, issues, links.projects, links.items)),
     workspace: ws.name,
@@ -526,7 +527,7 @@ export const PLANNING_TOOLS: Tool[] = [
         ctx.supabase.from("projects").select("*").eq("workspace_id", ws.id),
         workspaceIssues(ctx, ws),
       ]);
-      const projects = (check(rows, "Couldn't load projects") as Project[]).filter(
+      const projects = (check(rows, "Couldn't load projects") as Project[]).map(normalizeProject).filter(
         (project) => (!status || project.status === status) && wanted(isClosedProject(project.status))
       );
       return {

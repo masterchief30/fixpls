@@ -88,6 +88,7 @@ export function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenC
         ["Indent / outdent list item", ["Tab", "Shift Tab"]],
         ["Link selected text", ["Paste URL"]],
         ["Checklist item", ["- [ ]"]],
+        ["Mermaid diagram", ["```mermaid"]],
       ],
     },
   ];

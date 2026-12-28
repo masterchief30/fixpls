@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { normalizeProject } from "@/lib/planning";
 import { usingDemoData, type createClient } from "@/lib/supabase/client";
 import type { DocumentInfo, Initiative, InitiativeItem, InitiativeProject, PlanningDocument, PlanningSubscription, Milestone, Project, ProjectContributor } from "@/lib/types";
 import { toast } from "./toaster";
@@ -110,7 +111,7 @@ export function usePlanning({
   ensureProfiles: (ids: string[]) => Promise<void>;
 }): { planning: PlanningData; planningActions: PlanningActions } {
   const [milestones, setMilestones] = useState(init.initialMilestones);
-  const [projects, setProjects] = useState(init.initialProjects);
+  const [projects, setProjects] = useState(() => init.initialProjects.map(normalizeProject));
   const [contributors, setContributors] = useState(init.initialProjectContributors);
   const [initiatives, setInitiatives] = useState(init.initialInitiatives);
   const [initiativeProjects, setInitiativeProjects] = useState(init.initialInitiativeProjects);
@@ -166,8 +167,9 @@ export function usePlanning({
   const refetchProjects = useCallback(async () => {
     const { data, error } = await supabase.from("projects").select("*").eq("workspace_id", workspaceId);
     if (error || !data) return;
-    setProjects(data as Project[]);
-    void ensureProfiles((data as Project[]).map((p) => p.lead_id ?? ""));
+    const rows = (data as Project[]).map(normalizeProject);
+    setProjects(rows);
+    void ensureProfiles(rows.map((p) => p.lead_id ?? ""));
   }, [supabase, workspaceId, ensureProfiles]);
 
   const refetchContributors = useCallback(async () => {
@@ -205,6 +207,19 @@ export function usePlanning({
     const { data, error } = await supabase.from("planning_subscriptions").select("*").eq("workspace_id", workspaceId);
     if (!error && data) setSubscriptions(data as PlanningSubscription[]);
   }, [supabase, workspaceId]);
+
+  // Server-rendered demo data can't see edits stored in this browser's local store.
+  useEffect(() => {
+    // Deferred so the local mock client's synchronous reads don't cascade through this effect.
+    if (usingDemoData()) void Promise.resolve().then(() => {
+      void refetchProjects();
+      void refetchContributors();
+      void refetchInitiatives();
+      void refetchLinks();
+      void refetchDocuments();
+      void refetchSubscriptions();
+    });
+  }, [refetchProjects, refetchContributors, refetchInitiatives, refetchLinks, refetchDocuments, refetchSubscriptions]);
 
   // On its own too: a channel with a table the database doesn't have delivers nothing.
   useEffect(() => {
@@ -250,8 +265,9 @@ export function usePlanning({
         planningError("Couldn't create project", error?.message);
         return null;
       }
-      setProjects((rows) => withRow(rows, data as Project));
-      return data as Project;
+      const created = normalizeProject(data as Project);
+      setProjects((rows) => withRow(rows, created));
+      return created;
     },
     [supabase, workspaceId, currentUserId]
   );

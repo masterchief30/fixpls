@@ -216,7 +216,8 @@ export function MarkdownEditor({
           <p className="min-w-0 flex-1" suppressHydrationWarning>
             Markdown · <span className="text-fg-muted">- [ ]</span> checklist ·{" "}
             <span className="text-fg-muted">{prefix}-12</span> links an issue · <span className="text-fg-muted">@</span>{" "}
-            mentions · paste or drop files · {mod} B bold · Esc to finish
+            mentions · <span className="text-fg-muted">```mermaid</span> diagram · paste or drop files · {mod} B bold ·
+            Esc to finish
           </p>
           {uploading > 0 && <span className="shrink-0 text-fg-muted">Uploading {uploading}…</span>}
           <button
@@ -238,7 +239,7 @@ export function MarkdownEditor({
   return (
     <div
       onClick={(event) => {
-        if ((event.target as HTMLElement).closest("a, button")) return;
+        if ((event.target as HTMLElement).closest("a, button, [data-mermaid]")) return;
         if (window.getSelection()?.toString()) return;
         setDraft(source);
       }}
