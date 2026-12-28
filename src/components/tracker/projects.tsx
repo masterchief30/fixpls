@@ -1,18 +1,20 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { Copy, Link2, MoreHorizontal, Plus, Trash2 } from "lucide-react";
+import { Tabs } from "@base-ui/react/tabs";
+import { useEffect, useMemo, useState } from "react";
+import { Copy, Link2, ListFilter, MoreHorizontal, Plus, Trash2 } from "lucide-react";
 import {
   INITIATIVE_STATUSES,
   PROJECT_STATUSES,
   isClosedProject,
+  projectMilestones,
   progressOf,
   projectContributors,
   projectStatusLabel,
   sortInitiatives,
   sortProjects,
 } from "@/lib/planning";
-import { NONE } from "@/lib/tracker";
+import { NONE, toDateValue } from "@/lib/tracker";
 import type { Item, Project, ProjectStatus } from "@/lib/types";
 import {
   DropdownMenu,
@@ -25,6 +27,13 @@ import { EditableTitle, MarkdownEditor, PropRow } from "./editable";
 import { Avatar } from "./icons";
 import { propertyOptions } from "./properties";
 import { InitiativeIcon, InitiativeStatusIcon, ProjectIcon, ProjectStatusIcon } from "./planning-icons";
+import {
+  EMPTY_PROJECT_FILTERS,
+  ProjectFilterBar,
+  ProjectFilterMenu,
+  filterProjects,
+  type ProjectFilters,
+} from "./project-filter";
 import {
   ConfirmDialog,
   DateValue,
@@ -43,6 +52,7 @@ import {
   type PlanningNav,
 } from "./planning-ui";
 import { toast } from "./toaster";
+import { MilestonesSection } from "./milestones";
 import { useTracker, useTrackerActions } from "./tracker-provider";
 
 export const PROJECT_STATUS_OPTIONS = PROJECT_STATUSES.map((s) => ({
@@ -69,16 +79,19 @@ export function useIssuesByProject() {
 export function ProjectsPage({ nav, onCreate }: { nav: PlanningNav; onCreate: () => void }) {
   const data = useTracker();
   const issues = useIssuesByProject();
-  const projects = sortProjects(data.projects);
+  const [filters, setFilters] = useState<ProjectFilters>(EMPTY_PROJECT_FILTERS);
+  const projects = sortProjects(filterProjects(data.projects, filters, data, issues));
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <PageHeader crumbs={[{ label: "Projects" }]} onOpenSidebar={nav.openSidebar}>
+        <ProjectFilterMenu filters={filters} setFilters={setFilters} />
         <PrimaryButton onClick={onCreate}>
           <Plus className="size-3.5" /> New project
         </PrimaryButton>
       </PageHeader>
-      {projects.length === 0 ? (
+      {data.projects.length > 0 && <ProjectFilterBar filters={filters} setFilters={setFilters} />}
+      {data.projects.length === 0 ? (
         <PlanningEmpty
           icon={<ProjectIcon className="size-5" />}
           title="No projects yet"
@@ -86,6 +99,16 @@ export function ProjectsPage({ nav, onCreate }: { nav: PlanningNav; onCreate: ()
         >
           <PrimaryButton onClick={onCreate}>
             <Plus className="size-3.5" /> New project
+          </PrimaryButton>
+        </PlanningEmpty>
+      ) : projects.length === 0 ? (
+        <PlanningEmpty
+          icon={<ListFilter className="size-5" />}
+          title="No projects match these filters"
+          text="Try changing or clearing the filters to see more projects."
+        >
+          <PrimaryButton onClick={() => setFilters(EMPTY_PROJECT_FILTERS)}>
+            Clear filters
           </PrimaryButton>
         </PlanningEmpty>
       ) : (
@@ -185,9 +208,33 @@ export function ProjectPage({
   const { pickIssues } = usePlanningPickers();
   const [deleting, setDeleting] = useState(false);
   const issues = data.items.filter((item) => item.project_id === project.id);
+  const [today, setToday] = useState(() => toDateValue(new Date()));
+  useEffect(() => {
+    const midnight = new Date();
+    midnight.setHours(24, 0, 0, 0);
+    const timer = window.setTimeout(() => setToday(toDateValue(new Date())), midnight.getTime() - Date.now() + 100);
+    return () => window.clearTimeout(timer);
+  }, [today]);
+  const milestones = projectMilestones(data.milestones, project.id, issues, today);
   const documents = data.documents
     .filter((d) => d.project_id === project.id)
     .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+
+  const issueProps = {
+    milestones,
+    issues,
+    empty: "No issues yet. Create one here, or add issues that already exist.",
+    onAddExisting: (anchor: HTMLElement) => pickIssues(
+      anchor,
+      issues.map((issue) => issue.id),
+      (id, linked) => void updateIssue(id, { project_id: linked ? project.id : null })
+    ),
+    onCreate: onCreateIssue,
+    onOpenAsView,
+    onOpenIssue: nav.openIssue,
+    onRemove: (issue: Item) => void updateIssue(issue.id, { project_id: null }),
+    removeLabel: (key: string) => `Remove ${key} from project`,
+  };
 
   const addDocument = async () => {
     const created = await createDocument({ project_id: project.id, initiative_id: null });
@@ -206,45 +253,46 @@ export function ProjectPage({
           onDelete={() => setDeleting(true)}
         />
       </PageHeader>
-      <div className="flex min-h-0 flex-1">
-        <main className="min-w-0 flex-1 overflow-y-auto">
-          <div className="mx-auto w-full max-w-[760px] px-4 pt-6 pb-16 sm:px-8 lg:pt-10">
-            <EditableTitle title={project.name} label="Project name" onSave={(name) => void updateProject(project.id, { name })} />
-            <SummaryInput value={project.summary} onSave={(summary) => void updateProject(project.id, { summary })} />
-            <div className="mt-5 rounded-lg border border-line px-3 py-2 lg:hidden">
-              <ProjectProperties project={project} nav={nav} />
+      <Tabs.Root defaultValue="overview" className="flex min-h-0 flex-1 flex-col">
+        <Tabs.List aria-label="Project" className="flex shrink-0 gap-5 border-b border-line px-5">
+          {["Overview", "Issues"].map((label) => (
+            <Tabs.Tab
+              key={label}
+              value={label.toLowerCase()}
+              className="h-10 border-b-2 border-transparent text-[13px] font-medium text-fg-muted hover:text-fg aria-selected:border-brand aria-selected:text-fg-strong"
+            >
+              {label}
+            </Tabs.Tab>
+          ))}
+        </Tabs.List>
+        <Tabs.Panel value="overview" className="flex min-h-0 flex-1">
+          <main className="min-w-0 flex-1 overflow-y-auto">
+            <div className="mx-auto w-full max-w-[760px] px-4 pt-6 pb-16 sm:px-8 lg:pt-10">
+              <EditableTitle title={project.name} label="Project name" onSave={(name) => void updateProject(project.id, { name })} />
+              <SummaryInput value={project.summary} onSave={(summary) => void updateProject(project.id, { summary })} />
+              <div className="mt-5 rounded-lg border border-line px-3 py-2 lg:hidden">
+                <ProjectProperties project={project} nav={nav} />
+              </div>
+              <MarkdownEditor
+                source={project.description ?? ""}
+                label="Overview"
+                placeholder="Describe the goal, the scope and the plan…"
+                onOpenIssue={nav.openIssue}
+                onSave={(description) => updateProject(project.id, { description: description || null })}
+                className="mt-5"
+              />
+              <DocumentsSection documents={documents} onCreate={() => void addDocument()} onOpen={nav.openDocument} />
+              <MilestonesSection key={project.id} projectId={project.id} milestones={milestones} issues={issues} />
             </div>
-            <MarkdownEditor
-              source={project.description ?? ""}
-              label="Overview"
-              placeholder="Describe the goal, the scope and the plan…"
-              onOpenIssue={nav.openIssue}
-              onSave={(description) => updateProject(project.id, { description: description || null })}
-              className="mt-5"
-            />
-            <DocumentsSection documents={documents} onCreate={() => void addDocument()} onOpen={nav.openDocument} />
-            <IssuesSection
-              issues={issues}
-              empty="No issues yet. Create one here, or add issues that already exist."
-              onAddExisting={(anchor) =>
-                pickIssues(
-                  anchor,
-                  issues.map((i) => i.id),
-                  (id, linked) => void updateIssue(id, { project_id: linked ? project.id : null })
-                )
-              }
-              onCreate={onCreateIssue}
-              onOpenAsView={onOpenAsView}
-              onOpenIssue={nav.openIssue}
-              onRemove={(issue) => void updateIssue(issue.id, { project_id: null })}
-              removeLabel={(key) => `Remove ${key} from project`}
-            />
-          </div>
-        </main>
-        <aside className="hidden w-[300px] shrink-0 overflow-y-auto border-l border-line px-4 py-4 lg:block">
-          <ProjectProperties project={project} nav={nav} />
-        </aside>
-      </div>
+          </main>
+          <aside className="hidden w-[300px] shrink-0 overflow-y-auto border-l border-line px-4 py-4 lg:block">
+            <ProjectProperties project={project} nav={nav} />
+          </aside>
+        </Tabs.Panel>
+        <Tabs.Panel value="issues" className="min-h-0 flex-1 overflow-y-auto px-4 pb-12 sm:px-8">
+          <IssuesSection {...issueProps} groupByMilestone />
+        </Tabs.Panel>
+      </Tabs.Root>
       <ConfirmDialog
         open={deleting}
         onOpenChange={setDeleting}
@@ -317,7 +365,7 @@ function ProjectProperties({ project, nav }: { project: Project; nav: PlanningNa
 
   return (
     <div className="grid grid-cols-1 gap-x-6 sm:grid-cols-2 lg:grid-cols-1">
-      <PropRow label="Status">
+      <PropRow label="Health">
         <PropAction
           onClick={(anchor) =>
             pickStatus(anchor, PROJECT_STATUS_OPTIONS, project.status, (status) =>

@@ -25,7 +25,7 @@ export type ActivityActionType =
   | "github_issue"
   | "project_change";
 
-export type ProjectStatus = "backlog" | "planned" | "in_progress" | "paused" | "completed" | "canceled";
+export type ProjectStatus = "on_track" | "at_risk" | "off_track";
 export type InitiativeStatus = "planned" | "active" | "completed";
 
 export interface Database {
@@ -235,6 +235,7 @@ export interface Database {
           parent_id: string | null;
           due_date: string | null;
           archived_at: string | null;
+          milestone_id: string | null;
           project_id: string | null;
         };
         Insert: {
@@ -259,6 +260,7 @@ export interface Database {
           parent_id?: string | null;
           due_date?: string | null;
           archived_at?: string | null;
+          milestone_id?: string | null;
           project_id?: string | null;
         };
         Update: {
@@ -283,6 +285,7 @@ export interface Database {
           parent_id?: string | null;
           due_date?: string | null;
           archived_at?: string | null;
+          milestone_id?: string | null;
           project_id?: string | null;
         };
       };
@@ -740,6 +743,29 @@ export interface Database {
           accepted_at?: string | null;
           accepted_by?: string | null;
           created_at?: string;
+        };
+      };
+      milestones: {
+        Row: {
+          id: string;
+          workspace_id: string;
+          project_id: string;
+          name: string;
+          description: string;
+          target_date: string;
+        };
+        Insert: {
+          id?: string;
+          workspace_id: string;
+          project_id: string;
+          name: string;
+          description?: string;
+          target_date: string;
+        };
+        Update: {
+          name?: string;
+          description?: string;
+          target_date?: string;
         };
       };
       projects: {

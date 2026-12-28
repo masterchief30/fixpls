@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { createClient } from "@/lib/supabase/client";
-import type { DocumentInfo, Initiative, InitiativeItem, InitiativeProject, PlanningDocument, PlanningSubscription, Project, ProjectContributor } from "@/lib/types";
+import { usingDemoData, type createClient } from "@/lib/supabase/client";
+import type { DocumentInfo, Initiative, InitiativeItem, InitiativeProject, PlanningDocument, PlanningSubscription, Milestone, Project, ProjectContributor } from "@/lib/types";
 import { toast } from "./toaster";
 
 /** Projects, documents and initiatives (migration 0022), kept beside the issues in TrackerProvider. */
@@ -32,6 +32,7 @@ export function pageSubscribers(subscriptions: PlanningSubscription[], kind: Pag
 }
 
 export interface PlanningInit {
+  initialMilestones: Milestone[];
   initialProjects: Project[];
   initialProjectContributors: ProjectContributor[];
   initialInitiatives: Initiative[];
@@ -42,6 +43,7 @@ export interface PlanningInit {
 }
 
 export interface PlanningData {
+  milestones: Milestone[];
   projects: Project[];
   projectById: Map<string, Project>;
   /** Added by hand; projectContributors() adds the people assigned to the project's issues. */
@@ -56,7 +58,11 @@ export interface PlanningData {
   planningSubscriptions: PlanningSubscription[];
 }
 
+export type MilestoneDraft = Pick<Milestone, "name" | "description" | "target_date">;
+
 export interface PlanningActions {
+  saveMilestone: (projectId: string, id: string | null, draft: MilestoneDraft) => Promise<Milestone | null>;
+  deleteMilestone: (id: string) => Promise<boolean>;
   createProject: (draft: ProjectDraft) => Promise<Project | null>;
   updateProject: (id: string, patch: ProjectPatch) => Promise<boolean>;
   deleteProject: (id: string) => Promise<boolean>;
@@ -91,6 +97,7 @@ export function usePlanning({
   workspaceId,
   currentUserId,
   init,
+  onMilestoneDeleted,
   onProjectDeleted,
   ensureProfiles,
 }: {
@@ -98,9 +105,11 @@ export function usePlanning({
   workspaceId: string;
   currentUserId: string;
   init: PlanningInit;
+  onMilestoneDeleted: (id: string) => void;
   onProjectDeleted: (id: string) => void;
   ensureProfiles: (ids: string[]) => Promise<void>;
 }): { planning: PlanningData; planningActions: PlanningActions } {
+  const [milestones, setMilestones] = useState(init.initialMilestones);
   const [projects, setProjects] = useState(init.initialProjects);
   const [contributors, setContributors] = useState(init.initialProjectContributors);
   const [initiatives, setInitiatives] = useState(init.initialInitiatives);
@@ -108,6 +117,51 @@ export function usePlanning({
   const [initiativeItems, setInitiativeItems] = useState(init.initialInitiativeItems);
   const [documents, setDocuments] = useState(init.initialDocuments);
   const [subscriptions, setSubscriptions] = useState(init.initialPlanningSubscriptions);
+
+  useEffect(() => {
+    let disposed = false;
+    let request = 0;
+    const refresh = async () => {
+      const version = ++request;
+      const { data, error } = await supabase.from("milestones").select("*").eq("workspace_id", workspaceId);
+      if (!disposed && version === request && !error && data) setMilestones(data as Milestone[]);
+    };
+    // Server-rendered demo data cannot see edits in the browser's local store.
+    if (usingDemoData()) void refresh();
+    const channel = supabase.channel(`tracker-milestones-${workspaceId}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "milestones" }, refresh)
+      .subscribe();
+    return () => {
+      disposed = true;
+      void supabase.removeChannel(channel);
+    };
+  }, [supabase, workspaceId]);
+
+  const saveMilestone = useCallback(async (projectId: string, id: string | null, draft: MilestoneDraft) => {
+    const table = supabase.from("milestones");
+    const query = id
+      ? table.update(draft).eq("id", id).eq("project_id", projectId)
+      : table.insert({ ...draft, project_id: projectId, workspace_id: workspaceId });
+    const { data, error } = await query.select().single();
+    if (error || !data) {
+      toast.error("Couldn't save milestone", error?.message);
+      return null;
+    }
+    const saved = data as Milestone;
+    setMilestones((rows) => withRow(rows, saved));
+    return saved;
+  }, [supabase, workspaceId]);
+
+  const deleteMilestone = useCallback(async (id: string) => {
+    const { error } = await supabase.from("milestones").delete().eq("id", id);
+    if (error) {
+      toast.error("Couldn't delete milestone", error.message);
+      return false;
+    }
+    setMilestones((rows) => rows.filter((row) => row.id !== id));
+    onMilestoneDeleted(id);
+    return true;
+  }, [supabase, onMilestoneDeleted]);
 
   const refetchProjects = useCallback(async () => {
     const { data, error } = await supabase.from("projects").select("*").eq("workspace_id", workspaceId);
@@ -224,6 +278,7 @@ export function usePlanning({
         return false;
       }
       // The database detaches issues and documents, and removes links; mirror that locally.
+      setMilestones((rows) => rows.filter((row) => row.project_id !== id));
       setProjects((rows) => rows.filter((p) => p.id !== id));
       setContributors((rows) => rows.filter((c) => c.project_id !== id));
       setInitiativeProjects((rows) => rows.filter((l) => l.project_id !== id));
@@ -465,6 +520,7 @@ export function usePlanning({
   const planning = useMemo<PlanningData>(
     () => ({
       projects,
+      milestones,
       projectById: new Map(projects.map((p) => [p.id, p])),
       initiatives,
       initiativeById: new Map(initiatives.map((i) => [i.id, i])),
@@ -475,11 +531,13 @@ export function usePlanning({
       documentById: new Map(documents.map((d) => [d.id, d])),
       planningSubscriptions: subscriptions,
     }),
-    [projects, contributors, initiatives, initiativeProjects, initiativeItems, documents, subscriptions]
+    [projects, milestones, contributors, initiatives, initiativeProjects, initiativeItems, documents, subscriptions]
   );
 
   const planningActions = useMemo<PlanningActions>(
     () => ({
+      saveMilestone,
+      deleteMilestone,
       createProject,
       updateProject,
       deleteProject,
@@ -497,6 +555,8 @@ export function usePlanning({
       saveDocument,
     }),
     [
+      saveMilestone,
+      deleteMilestone,
       createProject,
       updateProject,
       deleteProject,

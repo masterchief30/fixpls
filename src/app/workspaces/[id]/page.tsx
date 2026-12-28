@@ -23,6 +23,7 @@ import {
   PlanningSubscription,
   Project,
   ProjectContributor,
+  Milestone,
   GithubIssue,
   PullRequest,
   Status,
@@ -120,6 +121,7 @@ export default async function WorkspacePage({ params }: PageProps) {
     { data: pullRequests },
     { data: githubIssues },
     { data: projects },
+    { data: milestones },
     { data: projectContributors },
     { data: initiatives },
     { data: initiativeProjects },
@@ -160,6 +162,7 @@ export default async function WorkspacePage({ params }: PageProps) {
     supabase.from("github_issues").select("*").eq("workspace_id", id),
     // Migration 0022; empty until it runs. Document contents load when a document is opened.
     supabase.from("projects").select("*").eq("workspace_id", id),
+    supabase.from("milestones").select("*").eq("workspace_id", id),
     supabase.from("project_contributors").select("*").eq("workspace_id", id),
     supabase.from("initiatives").select("*").eq("workspace_id", id),
     supabase.from("initiative_projects").select("*").eq("workspace_id", id),
@@ -227,6 +230,7 @@ export default async function WorkspacePage({ params }: PageProps) {
       initialPullRequests={(pullRequests ?? []) as unknown as PullRequest[]}
       initialGithubIssues={(githubIssues ?? []) as unknown as GithubIssue[]}
       initialProjects={safeProjects}
+      initialMilestones={(milestones ?? []) as unknown as Milestone[]}
       initialProjectContributors={(projectContributors ?? []) as unknown as ProjectContributor[]}
       initialInitiatives={safeInitiatives}
       initialInitiativeProjects={(initiativeProjects ?? []) as unknown as InitiativeProject[]}

@@ -429,6 +429,7 @@ function PropertiesPanel({
   onOpenInitiative,
 }: Pick<IssueViewProps, "issue" | "onOpenIssue" | "onOpenProject" | "onOpenInitiative">) {
   const data = useTracker();
+  const milestones = data.milestones.filter((m) => m.project_id === issue.project_id);
   const project = issue.project_id ? data.projectById.get(issue.project_id) : undefined;
   const initiatives = data.initiatives.filter((initiative) =>
     data.initiativeItems.some((link) => link.initiative_id === initiative.id && link.item_id === issue.id)
@@ -515,6 +516,19 @@ function PropertiesPanel({
           )}
         </div>
       </PropRow>
+      {milestones.length > 0 && (
+        <PropRow label="Milestone">
+          <select
+            aria-label="Milestone"
+            className="h-7 min-w-0 max-w-full truncate rounded-md bg-transparent text-[13px] text-fg hover:bg-fg-strong/[0.05]"
+            value={issue.milestone_id ?? ""}
+            onChange={(event) => void updateIssue(issue.id, { milestone_id: event.target.value || null })}
+          >
+            <option value="">No milestone</option>
+            {milestones.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+          </select>
+        </PropRow>
+      )}
       {initiatives.length > 0 && (
         <PropRow label={initiatives.length > 1 ? "Initiatives" : "Initiative"}>
           <div className="flex min-w-0 flex-col items-start">

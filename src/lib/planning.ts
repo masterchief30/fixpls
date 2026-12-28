@@ -1,14 +1,11 @@
 import { isDoneStatus, statusMeta } from "./tracker";
-import type { Initiative, InitiativeItem, InitiativeProject, InitiativeStatus, Item, Project, ProjectContributor, ProjectStatus } from "./types";
+import type { Initiative, InitiativeItem, InitiativeProject, InitiativeStatus, Item, Milestone, Project, ProjectContributor, ProjectStatus } from "./types";
 
-/** In the order lists show them: what's being worked on first. */
+/** Project health statuses, healthiest first. */
 export const PROJECT_STATUSES: { value: ProjectStatus; label: string }[] = [
-  { value: "in_progress", label: "In progress" },
-  { value: "planned", label: "Planned" },
-  { value: "backlog", label: "Backlog" },
-  { value: "paused", label: "Paused" },
-  { value: "completed", label: "Completed" },
-  { value: "canceled", label: "Canceled" },
+  { value: "on_track", label: "On track" },
+  { value: "at_risk", label: "At risk" },
+  { value: "off_track", label: "Off track" },
 ];
 
 export const INITIATIVE_STATUSES: { value: InitiativeStatus; label: string }[] = [
@@ -26,7 +23,8 @@ export function initiativeStatusLabel(status: InitiativeStatus) {
 }
 
 export function isClosedProject(status: ProjectStatus) {
-  return status === "completed" || status === "canceled";
+  void status;
+  return false;
 }
 
 export interface Progress {
@@ -52,6 +50,36 @@ export function progressOf(issues: Pick<Item, "status" | "archived_at">[]): Prog
   }
   return { done, total, value: total === 0 ? 0 : done / total };
 }
+
+export function projectMilestones(milestones: Milestone[], projectId: string, issues: Item[], today: string) {
+  const groups = new Map<string, Item[]>();
+  for (const issue of issues) {
+    if (issue.project_id !== projectId || !issue.milestone_id || !counts(issue)) continue;
+    const group = groups.get(issue.milestone_id) ?? [];
+    group.push(issue);
+    groups.set(issue.milestone_id, group);
+  }
+  return milestones
+    .filter((milestone) => milestone.project_id === projectId)
+    .sort((a, b) => a.target_date.localeCompare(b.target_date) || a.name.localeCompare(b.name))
+    .map((milestone) => {
+      const members = groups.get(milestone.id) ?? [];
+      const progress = progressOf(members);
+      const done = progress.total > 0 && progress.done === progress.total;
+      const credit = members.reduce((sum, issue) => sum + statusMeta(issue.status).progress, 0);
+      const percent = done ? 100 : Math.min(99, Math.round(100 * credit / (progress.total || 1)));
+      const risk = members.some((issue) => statusMeta(issue.status).type === "blocked" ||
+        (!isDoneStatus(issue.status) && issue.due_date && issue.due_date < today));
+      let status: "Done" | "Off track" | "At risk" | "On track" | "Not started";
+      if (done) status = "Done";
+      else if (milestone.target_date < today) status = "Off track";
+      else if (risk || milestone.target_date === today) status = "At risk";
+      else status = credit > 0 ? "On track" : "Not started";
+      return { ...milestone, progress, percent, status, members };
+    });
+}
+
+export type ProjectMilestone = ReturnType<typeof projectMilestones>[number];
 
 export interface Contributor {
   userId: string;

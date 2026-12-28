@@ -11,6 +11,9 @@ import { Button } from "@/components/ui/button";
 import { DueLabel } from "./due-date";
 import { IconButton } from "./editable";
 import { Avatar, ProgressRing, StatusIcon } from "./icons";
+import type { ProjectMilestone } from "@/lib/planning";
+import { MilestoneSummary } from "./milestone-progress";
+import { IssueGantt } from "./issue-gantt";
 import { IssueLine } from "./issue-line";
 import { shortDate } from "./issue-list";
 import { usePicker, type PickerOption } from "./picker";
@@ -306,6 +309,8 @@ export function SectionEmpty({ children }: { children: ReactNode }) {
 /** The issues of a project, or the ones an initiative links itself: open work first. */
 export function IssuesSection({
   title = "Issues",
+  milestones,
+  groupByMilestone = false,
   issues,
   empty,
   onAddExisting,
@@ -316,6 +321,8 @@ export function IssuesSection({
   removeLabel,
 }: {
   title?: string;
+  milestones?: ProjectMilestone[];
+  groupByMilestone?: boolean;
   issues: Item[];
   empty: string;
   onAddExisting: (anchor: HTMLElement) => void;
@@ -333,6 +340,30 @@ export function IssuesSection({
     .filter((issue) => !issue.archived_at)
     .sort((a, b) => rank(a.status) - rank(b.status) || (a.sort_order ?? 0) - (b.sort_order ?? 0) || a.item_number - b.item_number);
   const archived = issues.length - listed.length;
+  const [gantt, setGantt] = useState(false);
+
+  const [grouped, setGrouped] = useState(groupByMilestone);
+  const groups = new Map(milestones?.map((m) => [m.id, [] as Item[]]));
+  const unassigned: Item[] = [];
+  if (grouped && !gantt) {
+    for (const issue of listed) {
+      const bucket = issue.milestone_id ? groups.get(issue.milestone_id) : undefined;
+      (bucket ?? unassigned).push(issue);
+    }
+  }
+  const issueList = (items: Item[]) => (
+        <ul className="overflow-hidden rounded-lg border border-line">
+          {items.map((issue) => (
+            <IssueLine
+              key={issue.id}
+              issue={issue}
+              onOpen={() => onOpenIssue(issue)}
+              onRemove={() => onRemove(issue)}
+              removeLabel={removeLabel(issueKey(data.prefix, issue))}
+            />
+          ))}
+        </ul>
+  );
 
   return (
     <section className="mt-8">
@@ -355,20 +386,62 @@ export function IssuesSection({
           </IconButton>
         )}
       </SectionHeader>
-      {listed.length === 0 ? (
+      {milestones && (listed.length > 0 || milestones.length > 0) && (
+        <div role="group" aria-label="Issue layout" className="mb-2 inline-flex rounded-md border border-line p-0.5">
+          {["List", "Gantt"].map((label) => (
+            <button
+              key={label}
+              type="button"
+              aria-pressed={gantt === (label === "Gantt")}
+              onClick={() => setGantt(label === "Gantt")}
+              className="rounded px-3 py-1 text-xs text-fg-muted hover:text-fg aria-pressed:bg-fg-strong/[0.08] aria-pressed:text-fg-strong"
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+      {groupByMilestone && !gantt && !!milestones?.length && (
+        <select
+          aria-label="Group issues by"
+          className="ml-3 h-7 rounded-md border border-line bg-panel px-2 text-xs text-fg-muted"
+          value={grouped ? "milestone" : "none"}
+          onChange={(event) => setGrouped(event.target.value === "milestone")}
+        >
+          <option value="milestone">Group by milestone</option>
+          <option value="none">No grouping</option>
+        </select>
+      )}
+      {milestones && gantt && (listed.length > 0 || milestones.length > 0) ? (
+        <IssueGantt issues={listed} milestones={milestones} onOpen={onOpenIssue} />
+      ) : listed.length === 0 ? (
         <SectionEmpty>{empty}</SectionEmpty>
       ) : (
-        <ul className="overflow-hidden rounded-lg border border-line">
-          {listed.map((issue) => (
-            <IssueLine
-              key={issue.id}
-              issue={issue}
-              onOpen={() => onOpenIssue(issue)}
-              onRemove={() => onRemove(issue)}
-              removeLabel={removeLabel(issueKey(data.prefix, issue))}
-            />
-          ))}
-        </ul>
+        grouped && milestones?.length ? (
+          <div className="space-y-4">
+            {milestones.map((milestone) => {
+              const items = groups.get(milestone.id) ?? [];
+              return (
+                <details open key={milestone.id} className="group">
+                  <summary className="flex h-10 cursor-pointer list-none items-center gap-2 rounded-md px-1 text-[13px] hover:bg-fg-strong/[0.04]">
+                    <ChevronRight className="size-3.5 text-fg-muted transition-transform group-open:rotate-90" />
+                    <MilestoneSummary milestone={milestone} />
+                  </summary>
+                  {items.length ? issueList(items) : <p className="py-2 pl-7 text-xs text-fg-muted">No issues</p>}
+                </details>
+              );
+            })}
+            {unassigned.length > 0 && (
+              <details open className="group">
+                <summary className="flex h-10 cursor-pointer list-none items-center gap-2 px-1 text-[13px] font-medium">
+                  <ChevronRight className="size-3.5 text-fg-muted transition-transform group-open:rotate-90" />
+                  No milestone <span className="text-fg-muted">{unassigned.length}</span>
+                </summary>
+                {issueList(unassigned)}
+              </details>
+            )}
+          </div>
+        ) : issueList(listed)
       )}
       {archived > 0 && (
         <p className="mt-1.5 text-[12px] text-fg-subtle">

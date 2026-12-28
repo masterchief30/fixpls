@@ -5,6 +5,7 @@ type MockError = { message: string; code?: string } | null;
 type MockResult = { data: unknown; error: MockError };
 
 const SEED_VERSION = "plsfix_demo_seeded_v9";
+const DEPENDENCIES_SEEDED = "plsfix_demo_dependencies_v1";
 
 function uuidv4() {
   if (typeof crypto !== "undefined" && crypto.randomUUID) {
@@ -25,9 +26,106 @@ function sid(n: number) {
 
 let seededInMemory = false;
 
+// Add project dependencies once, including for browsers with saved v9 demo edits.
+function seedDependencies() {
+  const items = new Set(getTable("items").map((item) => item.id));
+  const relations = getTable("item_relations");
+  // Each pair reads "DRA-X blocks DRA-Y".
+  const links = [
+    [1, 11], [11, 15], [5, 15], // Auth hardening
+    [2, 7], [7, 14], // Billing
+    [8, 4], // Client portal refresh
+  ];
+  for (const [index, [from, to]] of links.entries()) {
+    const source = sid(99 + from);
+    const target = sid(99 + to);
+    if (!items.has(source) || !items.has(target)) continue;
+    // Respect existing relations and avoid closing a cycle through user-added links.
+    const downstream = new Set([target]);
+    for (const id of downstream) {
+      for (const relation of relations) {
+        if (relation.type === "blocks" && relation.item_id === id) {
+          downstream.add(String(relation.related_item_id));
+        }
+      }
+    }
+    if (downstream.has(source) || relations.some((relation) =>
+      (relation.item_id === source && relation.related_item_id === target) ||
+      (relation.item_id === target && relation.related_item_id === source)
+    )) continue;
+    relations.push({
+      id: sid(652 + index),
+      workspace_id: sid(1),
+      item_id: source,
+      related_item_id: target,
+      type: "blocks",
+      created_by: "demo-user-1",
+      created_at: new Date().toISOString(),
+    });
+  }
+  setTable("item_relations", relations);
+  if (typeof window !== "undefined") localStorage.setItem(DEPENDENCIES_SEEDED, "true");
+}
+
+function seedMilestones() {
+  const examples = [
+    { project: 1000, name: "Sign-in fixes", description: "Verify reset links and Safari sessions.", days: 4, issues: [1, 5] },
+    { project: 1000, name: "Launch review", description: "Check email delivery and finish the launch checklist.", days: 14, issues: [11, 15] },
+    { project: 1001, name: "Usage reconciliation", description: "Resolve duplicate invoices and verify monthly totals.", days: 10, issues: [2, 7] },
+    { project: 1001, name: "Invoice branding", description: "Show the customer’s logo on invoices.", days: 15, issues: [14] },
+    { project: 1002, name: "Portal preview", description: "Preview dark mode and CSV exports with the client.", days: 3, issues: [8, 4] },
+  ];
+  const projects = new Set(getTable("projects").map((project) => project.id));
+  const items = getTable("items");
+  const milestones = getTable("milestones");
+  for (const [index, example] of examples.entries()) {
+    const project_id = sid(example.project);
+    if (!projects.has(project_id)) continue;
+    const id = sid(1200 + index);
+    const date = new Date();
+    date.setDate(date.getDate() + example.days);
+    const target_date = [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
+    milestones.push({ id, project_id, workspace_id: sid(1), name: example.name, description: example.description, target_date });
+    for (const item of items) {
+      if (item.project_id === project_id && !item.milestone_id && example.issues.includes(Number(item.item_number))) {
+        item.milestone_id = id;
+      }
+    }
+  }
+  setTable("milestones", milestones);
+  setTable("items", items);
+  if (typeof window !== "undefined") localStorage.setItem("plsfix_demo_milestones_v1", "true");
+}
+
+function migrateProjectHealth() {
+  const map: Record<string, string> = {
+    backlog: "on_track",
+    planned: "on_track",
+    in_progress: "on_track",
+    paused: "at_risk",
+    completed: "on_track",
+    canceled: "off_track",
+  };
+  const projects = getTable("projects");
+  let changed = false;
+  for (const project of projects) {
+    const status = String(project.status ?? "");
+    if (map[status]) {
+      project.status = map[status];
+      changed = true;
+    }
+  }
+  if (changed) setTable("projects", projects);
+}
+
 function seed() {
   if (typeof window !== "undefined") {
-    if (localStorage.getItem(SEED_VERSION)) return;
+    if (localStorage.getItem(SEED_VERSION)) {
+      if (!localStorage.getItem(DEPENDENCIES_SEEDED)) seedDependencies();
+      if (!localStorage.getItem("plsfix_demo_milestones_v1")) seedMilestones();
+      migrateProjectHealth();
+      return;
+    }
   } else if (seededInMemory) {
     return;
   }
@@ -185,6 +283,7 @@ function seed() {
     sort_order: i + 1,
     archived_at: null,
     project_id: projectOf[i] ?? null,
+    milestone_id: null,
   }));
 
   setTable("items", itemRows);
@@ -206,7 +305,7 @@ function seed() {
       name: "Auth hardening",
       summary: "Sign-in works everywhere before launch",
       description: "Every way into the product has to work on the first try.\n\n- [x] List the known problems\n- [ ] Fix reset links (DRA-1)\n- [ ] Fix Safari sessions (DRA-5)",
-      status: "in_progress",
+      status: "on_track",
       lead_id: DEMO_USER_ID,
       start_date: inDays(-10),
       target_date: inDays(14),
@@ -214,11 +313,11 @@ function seed() {
     project(1001, {
       name: "Billing accuracy",
       summary: "Invoices and reports clients can trust",
-      status: "planned",
+      status: "at_risk",
       lead_id: ALEX_ID,
       target_date: inDays(30),
     }),
-    project(1002, { name: "Client portal refresh", summary: "Dark mode and exports", status: "backlog" }),
+    project(1002, { name: "Client portal refresh", summary: "Dark mode and exports", status: "off_track" }),
   ]);
   // Sam has no issues in this project, so they're only a contributor because they were added.
   setTable("project_contributors", [{ project_id: sid(1001), user_id: SAM_ID, workspace_id: wsId, created_at: ago(24 * 9) }]);
@@ -292,6 +391,8 @@ function seed() {
     { id: sid(650), workspace_id: wsId, item_id: sid(105), related_item_id: sid(101), type: "blocks", created_by: ALEX_ID, created_at: ago(20) },
     { id: sid(651), workspace_id: wsId, item_id: sid(100), related_item_id: sid(104), type: "related", created_by: DEMO_USER_ID, created_at: ago(3) },
   ]);
+  seedDependencies();
+  seedMilestones();
   const subscription = (n: number, user_id: string, page: Record<string, unknown>) => ({
     id: sid(n),
     workspace_id: wsId,
@@ -616,7 +717,7 @@ function seed() {
 }
 
 const TABLE_DEFAULTS: Record<string, Row> = {
-  items: { priority: 0, sort_order: 0, status: "New", parent_id: null, due_date: null, archived_at: null, project_id: null },
+  items: { priority: 0, sort_order: 0, status: "New", parent_id: null, due_date: null, archived_at: null, project_id: null, milestone_id: null },
   comments: { edited_at: null },
   notifications: { read_at: null, comment_id: null, from_value: null, to_value: null, body: null },
 };
@@ -820,6 +921,9 @@ class MockQueryBuilder {
     const current = this.rows;
     const target = current.filter((r) => this.filters.every((f) => f(r)));
     target.forEach((r) => {
+      if (this.tableName === "items" && this.updateValues && "project_id" in this.updateValues && r.project_id !== this.updateValues.project_id) {
+        r.milestone_id = null;
+      }
       Object.assign(r, { ...this.updateValues, updated_at: new Date().toISOString() });
     });
     this.rows = current;
@@ -829,6 +933,17 @@ class MockQueryBuilder {
   private executeDelete(): MockResult {
     const current = this.rows;
     const toDelete = current.filter((r) => this.filters.every((f) => f(r)));
+    if (this.tableName === "milestones" || this.tableName === "projects") {
+      const ids = new Set(toDelete.map((row) => row.id));
+      if (this.tableName === "projects") {
+        setTable("milestones", getTable("milestones").filter((m) => !ids.has(m.project_id)));
+      }
+      setTable("items", getTable("items").map((item) => {
+        if (this.tableName === "projects" && ids.has(item.project_id)) return { ...item, project_id: null, milestone_id: null };
+        if (this.tableName === "milestones" && ids.has(item.milestone_id)) return { ...item, milestone_id: null };
+        return item;
+      }));
+    }
     this.rows = current.filter((r) => !toDelete.includes(r));
     return this.finish(toDelete);
   }

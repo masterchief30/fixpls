@@ -476,7 +476,11 @@ const STATE_ARG = {
   enum: ["open", "done", "all"],
   description: "open (default): not finished. done: finished.",
 };
-const PROJECT_STATUS_ARG = { type: "string", enum: PROJECT_STATUSES.map((status) => status.value) };
+const PROJECT_STATUS_ARG = {
+  type: "string",
+  enum: PROJECT_STATUSES.map((status) => status.value),
+  description: "Project health: on_track, at_risk or off_track.",
+};
 const INITIATIVE_STATUS_ARG = { type: "string", enum: INITIATIVE_STATUSES.map((status) => status.value) };
 const INITIATIVE_ARG = { type: "string", description: "Initiative name, id or link" };
 const DOCUMENT_ARG = { type: "string", description: "Document title, id or link" };
@@ -510,7 +514,7 @@ export const PLANNING_TOOLS: Tool[] = [
     name: "list_projects",
     title: "List projects",
     description:
-      "A workspace's projects with their status, lead, dates and progress. A project groups issues towards an outcome. " +
+      "A workspace's projects with their health, lead, dates and progress. A project groups issues towards an outcome. " +
       "Shows unfinished ones unless `state` or `status` says otherwise.",
     inputSchema: { type: "object", properties: { workspace: WORKSPACE_ARG, state: STATE_ARG, status: PROJECT_STATUS_ARG } },
     readOnly: true,

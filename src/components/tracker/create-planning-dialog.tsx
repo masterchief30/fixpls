@@ -58,7 +58,7 @@ function PlanningForm({
   const isProject = draft.kind === "project";
   const [name, setName] = useState("");
   const [summary, setSummary] = useState("");
-  const [projectStatus, setProjectStatus] = useState<ProjectStatus>("planned");
+  const [projectStatus, setProjectStatus] = useState<ProjectStatus>("on_track");
   const [initiativeStatus, setInitiativeStatus] = useState<InitiativeStatus>("planned");
   const [person, setPerson] = useState<string | null>(data.currentUser.id);
   const [contributors, setContributors] = useState<string[]>([]);

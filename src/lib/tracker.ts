@@ -107,13 +107,14 @@ export function documentTitle(workspaceName: string, issue?: Pick<Item, "item_nu
 }
 
 /** Fills columns that are missing until migrations 0015–0017 and 0022 are applied. */
-export function normalizeItem<T extends Partial<Pick<Item, "priority" | "parent_id" | "due_date" | "archived_at" | "project_id">>>(row: T) {
+export function normalizeItem<T extends Partial<Pick<Item, "priority" | "parent_id" | "due_date" | "archived_at" | "project_id" | "milestone_id">>>(row: T) {
   return {
     ...row,
     priority: row.priority ?? 0,
     parent_id: row.parent_id ?? null,
     due_date: row.due_date ?? null,
     archived_at: row.archived_at ?? null,
+    milestone_id: row.milestone_id ?? null,
     project_id: row.project_id ?? null,
   };
 }

@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { pullRequestRef, type GithubLink, type GithubLinkKind } from "@/lib/github";
-import { createClient } from "@/lib/supabase/client";
+import { createClient, usingDemoData } from "@/lib/supabase/client";
 import {
   DEFAULT_ITEM_STATUSES,
   type ActivityLog,
@@ -58,6 +58,7 @@ export type IssuePatch = Partial<
     | "parent_id"
     | "due_date"
     | "archived_at"
+    | "milestone_id"
     | "project_id"
   >
 >;
@@ -226,6 +227,7 @@ const COLUMN_MIGRATIONS = [
   { column: "parent_id", label: "Sub-issues aren't", migration: "0016_sub_issues_and_due_dates.sql" },
   { column: "due_date", label: "Due dates aren't", migration: "0016_sub_issues_and_due_dates.sql" },
   { column: "archived_at", label: "Archiving isn't", migration: "0017_inbox_relations_attachments.sql" },
+  { column: "milestone_id", label: "Milestones aren't", migration: "0030_project_milestones.sql" },
   { column: "project_id", label: "Projects aren't", migration: "0022_projects_documents_initiatives.sql" },
 ];
 
@@ -374,7 +376,10 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
   );
 
   const detachProject = useCallback((projectId: string) => {
-    setItems((previous) => previous.map((item) => (item.project_id === projectId ? { ...item, project_id: null } : item)));
+    setItems((previous) => previous.map((item) => (item.project_id === projectId ? { ...item, project_id: null, milestone_id: null } : item)));
+  }, []);
+  const detachMilestone = useCallback((id: string) => {
+    setItems((previous) => previous.map((item) => item.milestone_id === id ? { ...item, milestone_id: null } : item));
   }, []);
   const { planning, planningActions } = usePlanning({
     supabase,
@@ -382,6 +387,7 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
     currentUserId,
     init,
     onProjectDeleted: detachProject,
+    onMilestoneDeleted: detachMilestone,
     ensureProfiles,
   });
 
@@ -667,9 +673,13 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
       const prepared = updates.flatMap(({ id, patch }) => {
         const before = dataRef.current.items.find((item) => item.id === id);
         if (!before) return [];
+        if ("project_id" in patch && patch.project_id !== before.project_id && before.milestone_id && !("milestone_id" in patch)) {
+          patch = { ...patch, milestone_id: null };
+        }
+        const reassigned = "milestone_id" in patch && patch.milestone_id !== before.milestone_id;
         const changes = describeChanges(before, patch);
         const isReorder = "sort_order" in patch && patch.sort_order !== before.sort_order;
-        return changes.length > 0 || isReorder ? [{ id, patch, changes }] : [];
+        return changes.length > 0 || isReorder || reassigned ? [{ id, patch, changes }] : [];
       });
       if (prepared.length === 0) return true;
 
@@ -1287,6 +1297,7 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
 
   // Realtime does not replay changes missed while a tab was asleep.
   useEffect(() => {
+    if (usingDemoData()) void refetchItems();
     const catchUp = () => {
       if (document.visibilityState !== "visible") return;
       void refetchPullRequests();

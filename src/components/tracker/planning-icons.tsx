@@ -1,4 +1,4 @@
-import { Circle, CircleCheck, CircleDashed, CirclePause, CirclePlay, CircleX, FileText, FolderKanban, Target } from "lucide-react";
+import { Activity, Circle, CircleCheck, CirclePlay, FileText, FolderKanban, Target } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { InitiativeStatus, ProjectStatus } from "@/lib/types";
 
@@ -15,16 +15,13 @@ export function DocumentIcon({ className }: { className?: string }) {
 }
 
 const PROJECT_STATUS_STYLE = {
-  backlog: { icon: CircleDashed, tone: "text-fg-subtle" },
-  planned: { icon: Circle, tone: "text-fg-muted" },
-  in_progress: { icon: CirclePlay, tone: "text-[#f2c94c]" },
-  paused: { icon: CirclePause, tone: "text-[#f2994a]" },
-  completed: { icon: CircleCheck, tone: "text-[#4cb782]" },
-  canceled: { icon: CircleX, tone: "text-fg-subtle" },
+  on_track: { icon: Activity, tone: "text-emerald-500" },
+  at_risk: { icon: Activity, tone: "text-amber-500" },
+  off_track: { icon: Activity, tone: "text-red-500" },
 } as const satisfies Record<ProjectStatus, unknown>;
 
 export function ProjectStatusIcon({ status, className }: { status: ProjectStatus; className?: string }) {
-  const { icon: Icon, tone } = PROJECT_STATUS_STYLE[status] ?? PROJECT_STATUS_STYLE.backlog;
+  const { icon: Icon, tone } = PROJECT_STATUS_STYLE[status] ?? PROJECT_STATUS_STYLE.on_track;
   return <Icon className={cn("size-3.5 shrink-0", tone, className)} aria-hidden />;
 }
 
