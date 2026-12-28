@@ -41,6 +41,7 @@ export function MermaidDiagram({ source, className }: { source: string; classNam
             theme: dark ? "classic-dark" : "classic",
             securityLevel: "strict",
             fontFamily: "inherit",
+            flowchart: { wrappingWidth: 300 },
             themeVariables: { background: dark ? "#0f1011" : "#ffffff" },
           },
         })
