@@ -84,6 +84,20 @@
   --color-brand-hover: #414cae;
 }
 
+/* Pele renders Mermaid diagrams with CSS variables, so they follow the theme. */
+.mermaid-diagram {
+  --pele-bg: var(--color-panel);
+  --pele-fg: var(--color-fg);
+  --pele-muted: var(--color-fg-muted);
+  --pele-line: var(--color-fg-muted);
+  --pele-surface: var(--color-elevated);
+  --pele-surface-alt: var(--color-app);
+  --pele-border: var(--color-fg-subtle);
+  --pele-accent: var(--color-brand);
+  --pele-critical: var(--color-destructive);
+  --pele-radius: 6px;
+}
+
 :root {
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
