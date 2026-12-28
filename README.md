@@ -125,6 +125,30 @@ Members can create and edit all three. Deleting a project or initiative takes an
 
 Setup: run `supabase/migrations/0022_projects_documents_initiatives.sql`.
 
+## Templates
+
+Templates prefill new work, and all three kinds work over MCP and the CLI as well as the app:
+
+- **Issue templates** prefill an issue's title, description, status, priority, label and component.
+- **Document templates** prefill a document's title and Markdown content.
+- **Project templates** prefill a project's summary and overview, and list the documents the project starts with.
+  `{{project}}` in a project template's text is replaced by the new project's name. Documents are copied into the new
+  project, so later edits to the template never change it.
+
+Create, read, update or delete them with `list_templates`, `get_template`, `create_template`, `update_template` and
+`delete_template` (or `fixpls templates`, `fixpls create-template`, and so on). Use one by passing `template` to
+`create_issue`, `create_document` or `create_project`; explicit fields override the template's defaults.
+
+```bash
+fixpls create-template "Spec" --kind document --file spec.md
+fixpls create-template "Launch" --kind project --file overview.md --doc "Spec=spec.md" --doc "Launch plan=plan.md"
+fixpls create-project "Billing v2" --template "Launch"
+fixpls create-doc "CSV export" --template "Spec" --project "Billing"
+fixpls templates project
+```
+
+Setup: run `supabase/migrations/0032_planning_templates.sql`.
+
 ## Agents and the command line
 
 plsfix has an MCP endpoint and a command line tool, so agents and scripts can keep bugs, tasks, specs and plans in it.
@@ -146,9 +170,21 @@ claude mcp add --transport http plsfix https://your-site/api/mcp --header "Autho
 ```
 
 Tools: `list_workspaces`, `get_workspace`, `list_issues`, `get_issue`, `create_issue`, `update_issue`, `add_comment`,
-`link_issues`, `unlink_issues`, `create_label`, and `list_`, `get_`, `create_` and `update_` tools for projects, documents
-and initiatives. Issues are addressed by key, like `NET-12`; the rest by name, id or link. There is no delete tool: agents
-archive issues with `update_issue`.
+`link_issues`, `unlink_issues`, `create_label`, `list_`, `get_`, `create_` and `update_` tools for projects, documents
+and initiatives, and `list_templates`, `get_template`, `create_template`, `update_template` and `delete_template` for
+issue, document and project templates. Issues are addressed by key, like `NET-12`; the rest by name, id or link.
+There is no delete tool for issues, projects, documents or initiatives: agents archive issues with `update_issue`.
+
+### Skill for agents
+
+The skill in `skills/plsfix/SKILL.md` is served at `/api/skill` (with the site's address filled in) and installs for
+Claude Code with:
+
+```bash
+fixpls install-skill
+```
+
+`fixpls skill` prints it; pass `--dir ~/.codex/skills` (or another skills folder) to install it somewhere else.
 
 ### Command line
 
@@ -168,6 +204,7 @@ fixpls create "Spec: CSV export" --label Spec --file spec.md
 fixpls update NET-12 --status "In progress"
 fixpls show NET-12 --json
 fixpls create-doc "Launch plan" --project "Billing" --file plan.md
+fixpls create-doc "Spec" --template "Spec" --project "Billing"
 ```
 
 `fixpls help` lists every command. `FIXPLS_URL` and `FIXPLS_TOKEN` work instead of logging in, and `--json` prints the

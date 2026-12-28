@@ -12,6 +12,7 @@ import {
   CompanyDomain,
   Component,
   DocumentInfo,
+  DocumentTemplate,
   Initiative,
   InitiativeItem,
   InitiativeProject,
@@ -23,6 +24,7 @@ import {
   PlanningSubscription,
   Project,
   ProjectContributor,
+  ProjectTemplate,
   Milestone,
   GithubIssue,
   PullRequest,
@@ -117,6 +119,8 @@ export default async function WorkspacePage({ params }: PageProps) {
     { data: notifications },
     { data: favorites },
     { data: templates },
+    { data: documentTemplates },
+    { data: projectTemplates },
     { data: subscriptions },
     { data: pullRequests },
     { data: githubIssues },
@@ -155,6 +159,9 @@ export default async function WorkspacePage({ params }: PageProps) {
       .limit(300),
     supabase.from("item_favorites").select("item_id").eq("workspace_id", id).eq("user_id", user.id).order("created_at"),
     supabase.from("issue_templates").select("*").eq("workspace_id", id).order("name"),
+    // Migration 0032; empty until it runs.
+    supabase.from("document_templates").select("*").eq("workspace_id", id).order("name"),
+    supabase.from("project_templates").select("*").eq("workspace_id", id).order("name"),
     supabase.from("item_subscriptions").select("item_id").eq("workspace_id", id).eq("user_id", user.id),
     // Migration 0019; empty until it runs.
     supabase.from("pull_requests").select("*").eq("workspace_id", id),
@@ -226,6 +233,8 @@ export default async function WorkspacePage({ params }: PageProps) {
       initialNotifications={safeNotifications}
       initialFavorites={((favorites ?? []) as unknown as { item_id: string }[]).map((row) => row.item_id)}
       initialTemplates={(templates ?? []) as unknown as IssueTemplate[]}
+      initialDocumentTemplates={(documentTemplates ?? []) as unknown as DocumentTemplate[]}
+      initialProjectTemplates={(projectTemplates ?? []) as unknown as ProjectTemplate[]}
       initialSubscriptions={((subscriptions ?? []) as unknown as { item_id: string }[]).map((row) => row.item_id)}
       initialPullRequests={(pullRequests ?? []) as unknown as PullRequest[]}
       initialGithubIssues={(githubIssues ?? []) as unknown as GithubIssue[]}

@@ -1,6 +1,6 @@
 ---
 name: plsfix
-description: Read and write issues, projects, documents and initiatives in plsfix, the issue tracker, through its MCP tools or the fixpls command line tool, whichever is connected. Use when the user mentions plsfix or fixpls, gives an issue key like NET-12 or a plsfix issue link, or asks to find, file, update, comment on, assign, link or close bugs, tasks, specs, plans, projects or initiatives kept in plsfix.
+description: Read and write issues, projects, documents, initiatives and templates in plsfix, the issue tracker, through its MCP tools or the fixpls command line tool, whichever is connected. Use when the user mentions plsfix or fixpls, gives an issue key like NET-12 or a plsfix issue link, or asks to find, file, update, comment on, assign, link or close bugs, tasks, specs, plans, projects or initiatives kept in plsfix, or to create or use issue, document or project templates.
 ---
 
 # plsfix
@@ -37,8 +37,12 @@ If the connected one fails with an authentication error, the token was probably 
 | Rewrite a document | `update_document` | `fixpls update-doc "Launch plan" --file plan.md --version 3` |
 | Initiatives | `list_initiatives`, `get_initiative` | `fixpls initiatives`, `fixpls initiative "Launch"` |
 | Create an initiative, or change what it links | `create_initiative`, `update_initiative` | `fixpls update-initiative "Launch" --add-project "Billing" --add-issue NET-12` |
+| Templates | `list_templates`, `get_template` | `fixpls templates [kind]`, `fixpls template "Launch"` |
+| Create a template | `create_template` | `fixpls create-template "Launch" --kind project --file overview.md --doc "Spec=spec.md"` |
+| Change or delete a template | `update_template`, `delete_template` | `fixpls update-template "Launch" --kind project`, `fixpls delete-template "Launch"` |
+| Create from a template | `create_issue`/`create_document`/`create_project` with `template` | `fixpls create-doc "CSV export" --template "Spec"`, `fixpls create-project "Billing v2" --template "Launch"` |
 
-If the project, document and initiative tools are missing, the site runs an older version. Say so, and keep to issues.
+Template tools work with issues, documents and projects: `kind` decides which fields matter. If the template tools are missing, the site runs an older version. Say so, and create without templates.
 
 For the CLI:
 
@@ -62,17 +66,31 @@ For the CLI:
 - **An issue has one label.** Setting another replaces it.
 - **`duplicate_of` also closes** the first issue, if the workspace has a status for that.
 - **Nothing can be deleted.** Archive an issue with `update_issue` and `archived: true` (`fixpls update NET-12 --archive`); `false` (`--restore`) brings it back. Projects, documents and initiatives can only be deleted in the app.
-- **Components are read-only** here. They can only be set in the app.
+- **Components are read-only** here, apart from an issue template's default component. They can only be set on issues in the app.
+
+## Templates
+
+Templates prefill new work. There are three kinds, all managed over MCP and the CLI:
+
+- **Issue template**: default title, Markdown description, status, priority, label and component.
+- **Document template**: default title and Markdown content.
+- **Project template**: summary, Markdown overview and a list of documents the new project starts with.
+
+Read them with `list_templates` (`--kind issue|document|project` narrows it) and `get_template` before using one; lists leave out descriptions and content. Create one with `create_template` and change it with `update_template`; passing `documents` to `update_template` replaces the whole list. `delete_template` deletes only the template, never work already made from it.
+
+Use a template by passing `template` (a name or id) to `create_issue`, `create_document` or `create_project`. Fields you pass win over the template's defaults. `create_project` also creates the template's documents inside the new project, and `{{project}}` (or `{{name}}`) in its text becomes the project's name. Applying a template copies it, so later edits to the template don't change existing issues, projects or documents.
+
+For the CLI: `--doc "Title=file.md"` adds a document to a project template (repeat it for several), or `--documents list.json` takes a JSON list of `{ "title", "content" }`. `--file` supplies the issue/document description or content; for a project template it is the overview.
 
 ## Working with issues
 
 **Everything you write appears under the user's name**, and other members, sometimes clients, can see it and may be notified. Make the changes the user asked for. Ask before you comment, @mention someone, reassign, close or archive on your own initiative.
 
-**Filing.** Search first with `state: all`, using a couple of different words, so you don't file a duplicate. Give the issue a title that names the problem, and a description with what happens, what should happen, and how to reproduce it. Leave out what you don't know rather than guessing. Never put secrets in an issue.
+**Filing.** Search first with `state: all`, using a couple of different words, so you don't file a duplicate. Check for a fitting issue template with `list_templates`. Give the issue a title that names the problem, and a description with what happens, what should happen, and how to reproduce it. Leave out what you don't know rather than guessing. Never put secrets in an issue.
 
 **Working on an issue.** Read it in full, with its sub-issues and relations. If the user wants its progress tracked, set the workspace's in-progress status when you start. When you finish, comment with what changed and how it was checked, and move it to a completed status only once that is true.
 
-**Specs and plans.** Write them as documents, in the project they belong to. If there is no fitting project, ask whether to create one or leave the document in the workspace. Turn the steps into issues with the same `project`, use `parent` for steps of steps and `blocks` where the order matters, and mention their keys in the document: they show as links. A spec for a single issue can stay in that issue's description. Some workspaces kept plans in issues labelled `Spec` or `Plan` before documents existed, so search both.
+**Specs and plans.** Write them as documents, in the project they belong to. Look for a fitting document or project template with `list_templates` first. If there is no fitting project, ask whether to create one or leave the document in the workspace. Turn the steps into issues with the same `project`, use `parent` for steps of steps and `blocks` where the order matters, and mention their keys in the document: they show as links. A spec for a single issue can stay in that issue's description. Some workspaces kept plans in issues labelled `Spec` or `Plan` before documents existed, so search both.
 
 **Initiatives** are the company's goals. Link work to one when the user asks; don't create one on your own initiative.
 
@@ -103,3 +121,11 @@ fixpls login
 ```
 
 `fixpls login` asks for the site's address and the token. In scripts, set `FIXPLS_URL` and `FIXPLS_TOKEN` instead.
+
+Install this skill for Claude Code (it is written to `~/.claude/skills/plsfix/SKILL.md`; pass `--dir` for another skills folder):
+
+```bash
+fixpls install-skill
+```
+
+`fixpls skill` prints it instead.

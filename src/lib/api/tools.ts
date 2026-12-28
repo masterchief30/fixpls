@@ -30,6 +30,7 @@ import {
   REPORTER_ARGS,
   requiredText,
   summarize,
+  TEMPLATE_ARG,
   type Tool,
   type ToolContext,
   ToolError,
@@ -39,6 +40,7 @@ import {
   workspaceFor,
 } from "./core";
 import { PLANNING_TOOLS } from "./planning-tools";
+import { resolveIssueTemplate, TEMPLATE_TOOLS } from "./template-tools";
 
 /**
  * The tools behind the MCP endpoint (/api/mcp), which the fixpls command line tool calls too.
@@ -225,12 +227,13 @@ const ISSUE_TOOLS: Tool[] = [
     description:
       "Creates an issue: a bug, a task or any other piece of work. The description is Markdown and can be as long as it needs to be. " +
       "Put it in a project with `project`, and break it into steps by creating sub-issues with `parent`. " +
+      "Pass `template` to fill defaults from an issue template (see list_templates); fields you pass win. " +
       "You are recorded as its reporter. When someone else raised it, such as a client, pass the reporter fields, with `reporter_source`.",
     inputSchema: {
       type: "object",
       properties: {
         workspace: WORKSPACE_ARG,
-        title: { type: "string" },
+        title: { type: "string", description: "Required unless the template sets one" },
         description: { type: "string", description: "Markdown" },
         status: { type: "string", description: "Defaults to the workspace's first open status" },
         priority: PRIORITY_ARG,
@@ -239,24 +242,42 @@ const ISSUE_TOOLS: Tool[] = [
         project: PROJECT_ARG,
         parent: { type: "string", description: "Key of the issue this is a sub-issue of" },
         due_date: { type: "string", description: "YYYY-MM-DD" },
+        template: TEMPLATE_ARG,
         ...REPORTER_ARGS,
       },
-      required: ["title"],
     },
     readOnly: false,
     run: async (ctx, args) => {
       const ws = await workspaceFor(ctx, args);
-      const title = requiredText(args, "title");
+      const template = await resolveIssueTemplate(ctx, ws, args);
+      const title = optionalText(args, "title") ?? template?.title;
+      if (!title) throw new ToolError('"title" is required (or pass a template that sets one)');
       const fields = await readIssueFields(ctx, ws, args, null);
+      if (template) {
+        const status = template.status
+          ? ws.statuses.find((name) => name.toLowerCase() === template.status!.toLowerCase())
+          : undefined;
+        if (!has(args, "status") && status) fields.status = status;
+        if (!has(args, "priority") && template.priority > 0) fields.priority = template.priority;
+        if (!has(args, "label") && template.category_id && ws.labels.some((label) => label.id === template.category_id)) {
+          fields.category_id = template.category_id;
+        }
+      }
+      const componentId =
+        template?.component_id && ws.components.some((component) => component.id === template.component_id)
+          ? template.component_id
+          : null;
+      const description = has(args, "description") ? optionalText(args, "description") ?? null : template?.description ?? null;
       const me = ws.members.find((m) => m.user_id === ctx.userId)?.profile;
       const { data, error } = await ctx.supabase
         .from("items")
         .insert({
           workspace_id: ws.id,
           title,
-          description: optionalText(args, "description") ?? null,
+          description,
           created_by: ctx.userId,
           ...fields,
+          ...(componentId ? { component_id: componentId } : {}),
           ...reporterForNew(fields, me),
           status: fields.status ?? ws.statuses.find((name) => !isDoneStatus(name)) ?? ws.statuses[0],
         })
@@ -486,7 +507,7 @@ async function logRelation(
   if (error) console.error("Failed to log relation change:", error.message);
 }
 
-export const TOOLS: Tool[] = [...ISSUE_TOOLS, ...PLANNING_TOOLS];
+export const TOOLS: Tool[] = [...ISSUE_TOOLS, ...PLANNING_TOOLS, ...TEMPLATE_TOOLS];
 
 export function findTool(name: string) {
   return TOOLS.find((tool) => tool.name === name);

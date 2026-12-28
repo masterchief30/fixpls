@@ -13,7 +13,14 @@ const MIGRATION = "0022_projects_documents_initiatives.sql";
 export const DOCUMENT_COLUMNS =
   "id, workspace_id, project_id, initiative_id, title, version, created_by, updated_by, created_at, updated_at";
 
-export type ProjectDraft = Pick<Project, "name" | "summary" | "status" | "lead_id" | "start_date" | "target_date">;
+export type ProjectDraft = Pick<Project, "name" | "summary" | "status" | "lead_id" | "start_date" | "target_date"> & {
+  description?: string | null;
+};
+/** A document template, or the documents a project template starts with. */
+export interface TemplateDocumentText {
+  title: string;
+  content: string;
+}
 export type ProjectPatch = Partial<ProjectDraft & Pick<Project, "description">>;
 export type InitiativeDraft = Pick<Initiative, "name" | "summary" | "status" | "owner_id" | "target_date">;
 export type InitiativePatch = Partial<InitiativeDraft & Pick<Initiative, "description">>;
@@ -64,7 +71,7 @@ export type MilestoneDraft = Pick<Milestone, "name" | "description" | "target_da
 export interface PlanningActions {
   saveMilestone: (projectId: string, id: string | null, draft: MilestoneDraft) => Promise<Milestone | null>;
   deleteMilestone: (id: string) => Promise<boolean>;
-  createProject: (draft: ProjectDraft) => Promise<Project | null>;
+  createProject: (draft: ProjectDraft, documents?: TemplateDocumentText[]) => Promise<Project | null>;
   updateProject: (id: string, patch: ProjectPatch) => Promise<boolean>;
   deleteProject: (id: string) => Promise<boolean>;
   /** Adds people to a project by hand, or takes them off again. */
@@ -76,7 +83,7 @@ export interface PlanningActions {
   deleteInitiative: (id: string) => Promise<boolean>;
   setInitiativeProject: (initiativeId: string, projectId: string, linked: boolean) => Promise<boolean>;
   setInitiativeItem: (initiativeId: string, itemId: string, linked: boolean) => Promise<boolean>;
-  createDocument: (place: DocumentPlace) => Promise<DocumentInfo | null>;
+  createDocument: (place: DocumentPlace, template?: Pick<TemplateDocumentText, "title" | "content">) => Promise<DocumentInfo | null>;
   updateDocument: (id: string, patch: DocumentPatch) => Promise<boolean>;
   deleteDocument: (id: string) => Promise<boolean>;
   loadDocument: (id: string) => Promise<DocumentBody | null>;
@@ -255,10 +262,11 @@ export function usePlanning({
   }, [supabase, workspaceId, refetchProjects, refetchContributors, refetchInitiatives, refetchLinks, refetchDocuments]);
 
   const createProject = useCallback(
-    async (draft: ProjectDraft) => {
+    async (draft: ProjectDraft, documents: TemplateDocumentText[] = []) => {
+      const { description, ...rest } = draft;
       const { data, error } = await supabase
         .from("projects")
-        .insert({ ...draft, description: null, workspace_id: workspaceId, created_by: currentUserId })
+        .insert({ ...rest, description: description ?? null, workspace_id: workspaceId, created_by: currentUserId })
         .select()
         .single();
       if (error || !data) {
@@ -267,6 +275,25 @@ export function usePlanning({
       }
       const created = normalizeProject(data as Project);
       setProjects((rows) => withRow(rows, created));
+      if (documents.length > 0) {
+        const rows = documents.map((doc) => ({
+          project_id: created.id,
+          initiative_id: null,
+          title: doc.title,
+          content: doc.content,
+          version: 1,
+          workspace_id: workspaceId,
+          created_by: currentUserId,
+          updated_by: currentUserId,
+        }));
+        const { data: saved, error: docsError } = await supabase.from("documents").insert(rows).select(DOCUMENT_COLUMNS);
+        if (docsError || !saved) {
+          planningError("Project created, but its template's documents weren't added", docsError?.message);
+        } else {
+          const added = saved as unknown as DocumentInfo[];
+          setDocuments((previous) => added.reduce((list, doc) => withRow(list, doc), previous));
+        }
+      }
       return created;
     },
     [supabase, workspaceId, currentUserId]
@@ -444,13 +471,13 @@ export function usePlanning({
   );
 
   const createDocument = useCallback(
-    async (place: DocumentPlace) => {
+    async (place: DocumentPlace, template?: Pick<TemplateDocumentText, "title" | "content">) => {
       const { data, error } = await supabase
         .from("documents")
         .insert({
           ...place,
-          title: "Untitled",
-          content: "",
+          title: template?.title || "Untitled",
+          content: template?.content ?? "",
           version: 1,
           workspace_id: workspaceId,
           created_by: currentUserId,

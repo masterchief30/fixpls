@@ -11,8 +11,10 @@ import {
   type Company,
   type CompanyDomain,
   type Component,
+  type DocumentTemplate,
   type IssueTemplate,
   type Item,
+  type ProjectTemplate,
   type ItemRelation,
   type Notification,
   type Profile,
@@ -74,6 +76,12 @@ export type TemplateDraft = Pick<
   IssueTemplate,
   "name" | "title" | "description" | "status" | "priority" | "category_id" | "component_id"
 >;
+export type DocumentTemplateDraft = Pick<DocumentTemplate, "name" | "title" | "content">;
+export type ProjectTemplateDraft = Pick<ProjectTemplate, "name" | "summary" | "description">;
+export interface TemplateDocumentDraft {
+  title: string;
+  content: string;
+}
 
 export interface UploadedAttachment {
   id: string;
@@ -123,6 +131,8 @@ export interface TrackerInit extends PlanningInit {
   initialNotifications: Notification[];
   initialFavorites: string[];
   initialTemplates: IssueTemplate[];
+  initialDocumentTemplates: DocumentTemplate[];
+  initialProjectTemplates: ProjectTemplate[];
   initialSubscriptions: string[];
   initialPullRequests: PullRequest[];
   initialGithubIssues: GithubIssue[];
@@ -159,6 +169,8 @@ export interface TrackerData extends PlanningData {
   /** Favourite issue ids, oldest favourite first. */
   favoriteIds: string[];
   templates: IssueTemplate[];
+  documentTemplates: DocumentTemplate[];
+  projectTemplates: ProjectTemplate[];
   /** Issues the current user gets notified about. */
   subscribedIds: Set<string>;
   /** Linked GitHub pull requests per issue id, newest first. */
@@ -194,6 +206,15 @@ export interface TrackerActions extends PlanningActions {
   toggleFavorite: (itemId: string) => Promise<boolean>;
   saveTemplate: (draft: TemplateDraft, id?: string) => Promise<IssueTemplate | null>;
   deleteTemplate: (id: string) => Promise<boolean>;
+  saveDocumentTemplate: (draft: DocumentTemplateDraft, id?: string) => Promise<DocumentTemplate | null>;
+  deleteDocumentTemplate: (id: string) => Promise<boolean>;
+  saveProjectTemplate: (
+    draft: ProjectTemplateDraft,
+    documents: TemplateDocumentDraft[],
+    id?: string
+  ) => Promise<ProjectTemplate | null>;
+  deleteProjectTemplate: (id: string) => Promise<boolean>;
+  loadProjectTemplateDocuments: (templateId: string) => Promise<TemplateDocumentDraft[]>;
   uploadAttachment: (file: File, itemId: string | null) => Promise<UploadedAttachment | null>;
   ensureProfiles: (ids: string[]) => Promise<void>;
   refetchItems: () => Promise<void>;
@@ -279,6 +300,8 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
   const [notifications, setNotifications] = useState<Notification[]>(init.initialNotifications);
   const [favoriteIds, setFavoriteIds] = useState<string[]>(init.initialFavorites);
   const [templates, setTemplates] = useState<IssueTemplate[]>(init.initialTemplates);
+  const [documentTemplates, setDocumentTemplates] = useState<DocumentTemplate[]>(init.initialDocumentTemplates);
+  const [projectTemplates, setProjectTemplates] = useState<ProjectTemplate[]>(init.initialProjectTemplates);
   const [subscriptions, setSubscriptions] = useState<string[]>(init.initialSubscriptions);
   const subscribedIds = useMemo(() => new Set(subscriptions), [subscriptions]);
   const [pullRequests, setPullRequests] = useState<PullRequest[]>(init.initialPullRequests);
@@ -434,6 +457,8 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
       unreadCount,
       favoriteIds: visibleFavorites,
       templates,
+      documentTemplates,
+      projectTemplates,
       subscribedIds,
       pullRequestsByItem,
       githubIssuesByItem,
@@ -446,6 +471,8 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
       unreadCount,
       visibleFavorites,
       templates,
+      documentTemplates,
+      projectTemplates,
       subscribedIds,
       pullRequestsByItem,
       githubIssuesByItem,
@@ -604,6 +631,24 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
       .eq("workspace_id", workspaceId)
       .order("name");
     if (!error && rows) setTemplates(rows as IssueTemplate[]);
+  }, [supabase, workspaceId]);
+
+  const refetchDocumentTemplates = useCallback(async () => {
+    const { data: rows, error } = await supabase
+      .from("document_templates")
+      .select("*")
+      .eq("workspace_id", workspaceId)
+      .order("name");
+    if (!error && rows) setDocumentTemplates(rows as DocumentTemplate[]);
+  }, [supabase, workspaceId]);
+
+  const refetchProjectTemplates = useCallback(async () => {
+    const { data: rows, error } = await supabase
+      .from("project_templates")
+      .select("*")
+      .eq("workspace_id", workspaceId)
+      .order("name");
+    if (!error && rows) setProjectTemplates(rows as ProjectTemplate[]);
   }, [supabase, workspaceId]);
 
   const logActivity = useCallback(
@@ -1215,6 +1260,150 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
     [supabase]
   );
 
+  const templateError = useCallback((title: string, message: string | undefined) => {
+    if (message && /(does not exist|could not find the table|schema cache)/i.test(message)) {
+      toast.error(title, "Run supabase migration 0032_planning_templates.sql, then try again.");
+    } else {
+      toast.error(title, message);
+    }
+  }, []);
+
+  const saveDocumentTemplate = useCallback(
+    async (draft: DocumentTemplateDraft, id?: string) => {
+      const payload = { name: draft.name.trim(), title: draft.title.trim(), content: draft.content };
+      const result = id
+        ? await supabase.from("document_templates").update(payload).eq("id", id).select().single()
+        : await supabase
+            .from("document_templates")
+            .insert({ ...payload, workspace_id: workspaceId, created_by: currentUserId })
+            .select()
+            .single();
+      if (result.error || !result.data) {
+        templateError("Couldn't save template", result.error?.message);
+        return null;
+      }
+      const saved = result.data as DocumentTemplate;
+      setDocumentTemplates((previous) =>
+        [...previous.filter((t) => t.id !== saved.id), saved].sort((a, b) => a.name.localeCompare(b.name))
+      );
+      return saved;
+    },
+    [supabase, workspaceId, currentUserId, templateError]
+  );
+
+  const deleteDocumentTemplate = useCallback(
+    async (id: string) => {
+      const { data: rows, error } = await supabase.from("document_templates").delete().eq("id", id).select("id");
+      if (error || !rows?.length) {
+        templateError("Couldn't delete template", error?.message);
+        return false;
+      }
+      setDocumentTemplates((previous) => previous.filter((t) => t.id !== id));
+      return true;
+    },
+    [supabase, templateError]
+  );
+
+  const saveProjectTemplate = useCallback(
+    async (draft: ProjectTemplateDraft, documents: TemplateDocumentDraft[], id?: string) => {
+      const payload = {
+        name: draft.name.trim(),
+        summary: draft.summary?.trim() || null,
+        description: draft.description?.trim() || null,
+      };
+      const result = id
+        ? await supabase.from("project_templates").update(payload).eq("id", id).select().single()
+        : await supabase
+            .from("project_templates")
+            .insert({ ...payload, workspace_id: workspaceId, created_by: currentUserId })
+            .select()
+            .single();
+      if (result.error || !result.data) {
+        templateError("Couldn't save template", result.error?.message);
+        return null;
+      }
+      const saved = result.data as ProjectTemplate;
+      const cleaned = documents
+        .map((doc) => ({ title: doc.title.trim(), content: doc.content }))
+        .filter((doc) => doc.title);
+      const removed = await supabase.from("project_template_documents").delete().eq("template_id", saved.id);
+      if (removed.error) {
+        templateError("Couldn't save the template's documents", removed.error.message);
+        return null;
+      }
+      if (cleaned.length > 0) {
+        const { error } = await supabase.from("project_template_documents").insert(
+          cleaned.map((doc, position) => ({
+            template_id: saved.id,
+            workspace_id: workspaceId,
+            position,
+            title: doc.title,
+            content: doc.content,
+          }))
+        );
+        if (error) {
+          templateError("Couldn't save the template's documents", error.message);
+          return null;
+        }
+      }
+      setProjectTemplates((previous) =>
+        [...previous.filter((t) => t.id !== saved.id), saved].sort((a, b) => a.name.localeCompare(b.name))
+      );
+      return saved;
+    },
+    [supabase, workspaceId, currentUserId, templateError]
+  );
+
+  const deleteProjectTemplate = useCallback(
+    async (id: string) => {
+      const { data: rows, error } = await supabase.from("project_templates").delete().eq("id", id).select("id");
+      if (error || !rows?.length) {
+        templateError("Couldn't delete template", error?.message);
+        return false;
+      }
+      setProjectTemplates((previous) => previous.filter((t) => t.id !== id));
+      return true;
+    },
+    [supabase, templateError]
+  );
+
+  const loadProjectTemplateDocuments = useCallback(
+    async (templateId: string) => {
+      const { data, error } = await supabase
+        .from("project_template_documents")
+        .select("title, content")
+        .eq("template_id", templateId)
+        .order("position")
+        .order("created_at");
+      if (error) {
+        templateError("Couldn't load the template's documents", error.message);
+        return [];
+      }
+      return (data ?? []) as TemplateDocumentDraft[];
+    },
+    [supabase, templateError]
+  );
+
+  // Its own channel, so a database without migration 0032 can't break the others.
+  useEffect(() => {
+    const channel = supabase
+      .channel(`tracker-planning-templates-${workspaceId}`)
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "document_templates", filter: `workspace_id=eq.${workspaceId}` },
+        () => refetchDocumentTemplates()
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "project_templates", filter: `workspace_id=eq.${workspaceId}` },
+        () => refetchProjectTemplates()
+      )
+      .subscribe();
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [supabase, workspaceId, refetchDocumentTemplates, refetchProjectTemplates]);
+
   const uploadAttachment = useCallback(
     async (file: File, itemId: string | null) => {
       if (file.size > MAX_ATTACHMENT_BYTES) {
@@ -1428,6 +1617,11 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
       toggleFavorite,
       saveTemplate,
       deleteTemplate,
+      saveDocumentTemplate,
+      deleteDocumentTemplate,
+      saveProjectTemplate,
+      deleteProjectTemplate,
+      loadProjectTemplateDocuments,
       uploadAttachment,
       ensureProfiles,
       refetchItems,
@@ -1459,6 +1653,11 @@ export function TrackerProvider({ init, children }: { init: TrackerInit; childre
       toggleFavorite,
       saveTemplate,
       deleteTemplate,
+      saveDocumentTemplate,
+      deleteDocumentTemplate,
+      saveProjectTemplate,
+      deleteProjectTemplate,
+      loadProjectTemplateDocuments,
       uploadAttachment,
       ensureProfiles,
       refetchItems,

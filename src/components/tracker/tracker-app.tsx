@@ -43,7 +43,7 @@ import {
   X,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import type { IssueTemplate, Item } from "@/lib/types";
+import type { Item } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import {
   DEFAULT_VIEW,
@@ -99,7 +99,7 @@ import { ShortcutsDialog } from "./shortcuts-dialog";
 import { TrackerSidebar, type SettingsDialog, type SidebarPage } from "./sidebar";
 import { GithubSettingsDialog } from "./github-settings-dialog";
 import { MembersDialog } from "./members-dialog";
-import { TemplatesDialog } from "./templates-dialog";
+import { TemplatesDialog, type UseTemplate } from "./templates-dialog";
 import { Toaster, toast } from "./toaster";
 import { TrackerProvider, useTracker, useTrackerActions, type TrackerInit } from "./tracker-provider";
 import { useModKey } from "./use-mod-key";
@@ -832,6 +832,25 @@ function TrackerShell() {
     if (created) nav.openDocument(created.id, true);
   }, [actions, openProject, openInitiative, nav]);
 
+  const applyTemplate = useCallback(
+    async (use: UseTemplate) => {
+      if (use.kind === "issue") {
+        openCreate({ templateId: use.template.id });
+        return;
+      }
+      if (use.kind === "document") {
+        const created = await actions.createDocument(
+          { project_id: openProject?.id ?? null, initiative_id: openInitiative?.id ?? null },
+          { title: use.template.title, content: use.template.content }
+        );
+        if (created) nav.openDocument(created.id, true);
+        return;
+      }
+      setPlanningDraft({ kind: "project", initiativeId: openInitiative?.id, templateId: use.template.id });
+    },
+    [actions, openProject, openInitiative, openCreate, nav]
+  );
+
   const openSavedView = useCallback(
     (saved: SavedView) => {
       goList();
@@ -1318,6 +1337,26 @@ function TrackerShell() {
         run: () => openCreate({ templateId: template.id }),
       });
     }
+    for (const template of data.documentTemplates) {
+      list.push({
+        id: `document-template-${template.id}`,
+        group: "Planning",
+        label: `Create document from template: ${template.name}`,
+        keywords: "template new doc spec",
+        icon: <DocumentIcon />,
+        run: () => void applyTemplate({ kind: "document", template }),
+      });
+    }
+    for (const template of data.projectTemplates) {
+      list.push({
+        id: `project-template-${template.id}`,
+        group: "Planning",
+        label: `Create project from template: ${template.name}`,
+        keywords: "template new launch",
+        icon: <ProjectIcon />,
+        run: () => setPlanningDraft({ kind: "project", templateId: template.id }),
+      });
+    }
     if (inList && visible.length > 0) {
       list.push({ id: "select-all", group: "Issues", label: "Select all issues", shortcut: [mod, "A"], icon: <SquareCheck className="size-3.5" />, run: selectAll });
     }
@@ -1403,7 +1442,7 @@ function TrackerShell() {
     }
     list.push(
       { id: "members", group: "Workspace", label: data.isAdmin ? "Manage members" : "Members", keywords: "team people", icon: <Users className="size-3.5" />, run: () => setSettings("members") },
-      { id: "templates", group: "Workspace", label: "Manage issue templates", icon: <LayoutTemplate className="size-3.5" />, run: () => setSettings("templates") }
+      { id: "templates", group: "Workspace", label: "Manage templates", keywords: "issue document project", icon: <LayoutTemplate className="size-3.5" />, run: () => setSettings("templates") }
     );
     if (data.isAdmin) {
       list.push(
@@ -1468,6 +1507,7 @@ function TrackerShell() {
     nav,
     openInitiative,
     createDocumentHere,
+    applyTemplate,
   ]);
 
   const toggleGroup = useCallback(
@@ -1780,7 +1820,7 @@ function TrackerShell() {
       <TemplatesDialog
         open={settings === "templates"}
         onOpenChange={(open) => !open && setSettings(null)}
-        onUseTemplate={(template: IssueTemplate) => openCreate({ templateId: template.id })}
+        onUseTemplate={(use) => void applyTemplate(use)}
       />
     </div>
   );

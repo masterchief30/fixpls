@@ -17,6 +17,7 @@ const INSTRUCTIONS = [
   "Plan in projects: a project groups issues towards an outcome (create_issue or update_issue with `project`), and its plans and specs are documents (create_document). An initiative tracks a company goal across projects and issues. These go by name, id or link.",
   "Break an issue into steps with sub-issues (create_issue with `parent`).",
   "Call get_workspace to learn a workspace's statuses, labels, projects and members before filtering or writing with them.",
+  "Templates prefill new work: list_templates and get_template, then pass `template` to create_issue, create_document or create_project. A project template also creates its documents inside the project.",
   "Everything you do is recorded as the person who created the API token.",
 ].join("\n");
 
@@ -86,7 +87,7 @@ async function handle(ctx: ToolContext, message: RpcRequest) {
           annotations: {
             title: tool.title,
             readOnlyHint: tool.readOnly,
-            destructiveHint: false,
+            destructiveHint: tool.destructive ?? false,
             openWorldHint: false,
           },
         })),

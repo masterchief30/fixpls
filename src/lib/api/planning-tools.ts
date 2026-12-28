@@ -13,6 +13,7 @@ import { isDoneStatus } from "@/lib/tracker";
 import type { DocumentInfo, Initiative, InitiativeItem, InitiativeProject, Item, PlanningDocument, Project, ProjectContributor } from "@/lib/types";
 import {
   PROJECT_ARG,
+  TEMPLATE_ARG,
   ToolError,
   WORKSPACE_ARG,
   check,
@@ -37,6 +38,7 @@ import {
   type ToolContext,
   type Workspace,
 } from "./core";
+import { fillProjectTemplate, resolveDocumentTemplate, resolveProjectTemplate } from "./template-tools";
 
 /** Tools for planning: projects, documents and initiatives. None of them deletes anything. */
 
@@ -559,20 +561,46 @@ export const PLANNING_TOOLS: Tool[] = [
     title: "Create project",
     description:
       "Creates a project. Then add issues with create_issue or update_issue and their `project`, and write plans and specs " +
-      "with create_document.",
+      "with create_document. Pass `template` to fill the summary and overview from a project template and create its " +
+      "documents inside the new project; fields you pass win, and `{{project}}` in template text becomes the project's name.",
     inputSchema: {
       type: "object",
-      properties: { workspace: WORKSPACE_ARG, name: { type: "string" }, ...PROJECT_FIELDS },
+      properties: { workspace: WORKSPACE_ARG, name: { type: "string" }, template: TEMPLATE_ARG, ...PROJECT_FIELDS },
       required: ["name"],
     },
     readOnly: false,
     run: async (ctx, args) => {
       const ws = await workspaceFor(ctx, args);
       const name = requiredText(args, "name");
-      const row = { ...readProjectFields(ctx, ws, args), name, workspace_id: ws.id, created_by: ctx.userId };
+      const preset = await resolveProjectTemplate(ctx, ws, args);
+      const fields = readProjectFields(ctx, ws, args);
+      if (preset) {
+        if (!has(args, "summary") && preset.template.summary !== null) {
+          fields.summary = fillProjectTemplate(preset.template.summary, name) ?? undefined;
+        }
+        if (!has(args, "description") && preset.template.description !== null) {
+          fields.description = fillProjectTemplate(preset.template.description, name) ?? undefined;
+        }
+      }
+      const row = { ...fields, name, workspace_id: ws.id, created_by: ctx.userId };
       const contributors = readContributors(ctx, ws, args);
       const project = await insertRow<Project>(ctx, "project", row);
       await saveContributors(ctx, ws, project.id, contributors);
+      if (preset && preset.documents.length > 0) {
+        const rows = preset.documents.map((doc) => ({
+          workspace_id: ws.id,
+          project_id: project.id,
+          title: fillProjectTemplate(doc.title, name) ?? name,
+          content: fillProjectTemplate(doc.content, name) ?? "",
+          version: 1,
+          created_by: ctx.userId,
+          updated_by: ctx.userId,
+        }));
+        const { error } = await ctx.supabase.from("documents").insert(rows);
+        if (error) {
+          throw new ToolError(`The project was created, but its template's documents couldn't be added: ${error.message}`);
+        }
+      }
       return describeProject(ctx, ws, project);
     },
   },
@@ -670,24 +698,28 @@ export const PLANNING_TOOLS: Tool[] = [
     title: "Create document",
     description:
       "Writes a document: a plan, a spec, a decision or notes, in Markdown. It goes in a project, in an initiative, or in the " +
-      "workspace itself. Issue keys like NET-12 in the text show as links.",
+      "workspace itself. Pass `template` to fill the title and content from a document template (see list_templates); " +
+      "`title` and `content` you pass win. Issue keys like NET-12 in the text show as links.",
     inputSchema: {
       type: "object",
       properties: {
         workspace: WORKSPACE_ARG,
-        title: { type: "string" },
+        title: { type: "string", description: "Required unless the template sets one" },
         content: { type: "string", description: "Markdown. Leave the title out of it." },
+        template: TEMPLATE_ARG,
         project: PROJECT_ARG,
         initiative: INITIATIVE_ARG,
       },
-      required: ["title"],
     },
     readOnly: false,
     run: async (ctx, args) => {
       const ws = await workspaceFor(ctx, args);
+      const template = await resolveDocumentTemplate(ctx, ws, args);
+      const title = optionalText(args, "title") ?? template?.title;
+      if (!title) throw new ToolError('"title" is required (or pass a template that sets one)');
       const doc = await insertRow<PlanningDocument>(ctx, "document", {
-        title: requiredText(args, "title"),
-        content: readContent(args) ?? "",
+        title,
+        content: readContent(args) ?? template?.content ?? "",
         ...(await readPlace(ctx, ws, args)),
         workspace_id: ws.id,
         created_by: ctx.userId,

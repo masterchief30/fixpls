@@ -36,6 +36,15 @@ Usage
   fixpls create-initiative <name>                 Create an initiative
   fixpls update-initiative <name>                 Change an initiative, or what it links
 
+  fixpls templates [kind]                         List templates (issue, document or project)
+  fixpls template <name>                          One template in full
+  fixpls create-template <name> --kind <kind>     Create a template
+  fixpls update-template <name> --kind <kind>     Change a template
+  fixpls delete-template <name> [--kind <kind>]   Delete a template
+
+  fixpls skill                                    Print the agent skill for this site
+  fixpls install-skill [--dir <skills-dir>]       Install the skill for Claude Code (or another skills folder)
+
   fixpls tools                                    The tools the server offers
   fixpls call <tool> [json]                       Call a tool with JSON arguments
 
@@ -58,6 +67,14 @@ Options
       --sort <order>         updated, created, number or due (list)
       --limit <n>            How many issues to list (default 50)
       --no-comments          Leave comments out (show)
+      --template <name>      Fill defaults from a template (create, create-doc, create-project)
+      --component <name>     Component of an issue template, or "none"
+
+Template options
+      --kind <kind>          issue, document or project
+      --name <text>          New template name (update-template)
+      --doc <title>=<file>   A project template's document; repeat for several. Use title alone for an empty document.
+      --documents <file>     A project template's documents as a JSON list of { "title", "content" }
 
 Planning options
       --summary <text>       One line about a project or initiative, shown in lists
@@ -72,7 +89,7 @@ Planning options
       --add-project <name>, --remove-project <name>, --add-issue <issue>, --remove-issue <issue>
                              What an initiative links; repeat them for several
 
-Projects are backlog, planned, in_progress, paused, completed or canceled; initiatives are planned, active or completed.
+Projects use project health: on_track, at_risk or off_track; initiatives are planned, active or completed.
 An issue is a key like NET-12. Projects, documents and initiatives go by name, id or link. Create a token in plsfix under "API & agents" in your settings (your name at the bottom of the sidebar).
 FIXPLS_URL and FIXPLS_TOKEN override the saved login.
 
@@ -81,7 +98,12 @@ Examples
   fixpls create "Spec: CSV export" --label Spec --file spec.md
   fixpls update NET-12 --status "In progress" --assignee me
   git diff | fixpls comment NET-12 --file -
-  fixpls create-doc "Launch plan" --project "Billing" --file plan.md`;
+  fixpls create-doc "Launch plan" --project "Billing" --file plan.md
+  fixpls create-template "Spec" --kind document --file spec.md
+  fixpls create-template "Launch" --kind project --file overview.md --doc "Spec=spec.md" --doc "Launch plan=plan.md"
+  fixpls create-project "Billing v2" --template "Launch"
+  fixpls create-doc "CSV export spec" --template "Spec" --project "Billing"
+  fixpls install-skill`;
 
 const CONFIG_PATH = join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "fixpls", "config.json");
 
@@ -285,6 +307,40 @@ function printDocument(doc) {
   if (doc.content) console.log(`\n${doc.content}`);
 }
 
+function printTemplates(result) {
+  if (result.templates.length === 0) return console.log("No templates.");
+  const kindWidth = Math.max(...result.templates.map((template) => template.kind.length));
+  for (const template of result.templates) {
+    const details = [
+      template.title,
+      template.status,
+      template.priority,
+      template.label && `[${template.label}]`,
+      template.summary,
+      template.documents?.length && `${template.documents.length} document${template.documents.length === 1 ? "" : "s"}`,
+    ].filter(Boolean);
+    console.log([pad(template.kind, kindWidth), template.name, details.length ? `— ${details.join(" · ")}` : ""].join("  ").trimEnd());
+  }
+}
+
+function printTemplate(template) {
+  console.log(`${template.name}  (${template.kind} template)`);
+  const line = (label, value) => value && console.log(`${pad(label, 12)}${value}`);
+  line("Title", template.title);
+  line("Status", template.status);
+  line("Priority", template.priority);
+  line("Label", template.label);
+  line("Component", template.component);
+  line("Summary", template.summary);
+  line("Updated", template.updated_at?.slice(0, 10));
+  if (template.description) console.log(`\n${template.description}`);
+  if (template.content) console.log(`\n${template.content}`);
+  for (const doc of template.documents ?? []) {
+    console.log(`\n--- ${doc.title}`);
+    if (doc.content) console.log(doc.content);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Commands
 // ---------------------------------------------------------------------------
@@ -309,6 +365,39 @@ async function login(options) {
   const workspaces = who.workspaces.map((ws) => `${ws.name} (${ws.key})`).join(", ") || "no workspaces";
   console.log(`Logged in as ${who.acting_as.name ?? who.acting_as.email}: ${workspaces}`);
   console.log(`Saved to ${CONFIG_PATH}`);
+}
+
+function siteOrigin(options) {
+  const config = readConfig();
+  const url = options.url || process.env.FIXPLS_URL || config.url;
+  if (!url) fail('not logged in. Run "fixpls login", or set FIXPLS_URL.');
+  return endpointOf(url).replace(/\/api\/mcp$/, "");
+}
+
+async function fetchSkill(options) {
+  const origin = siteOrigin(options);
+  let response;
+  try {
+    response = await fetch(`${origin}/api/skill`);
+  } catch (cause) {
+    fail(`couldn't reach ${origin}: ${cause.cause?.message ?? cause.message}`);
+  }
+  if (!response.ok) fail(`${origin} answered ${response.status} for the skill. Is the site up to date?`);
+  return response.text();
+}
+
+async function printSkill(options) {
+  console.log(await fetchSkill(options));
+}
+
+async function installSkill(options) {
+  const text = await fetchSkill(options);
+  const root = options.dir || join(homedir(), ".claude", "skills");
+  const dir = join(root, "plsfix");
+  mkdirSync(dir, { recursive: true });
+  const path = join(dir, "SKILL.md");
+  writeFileSync(path, text);
+  console.log(`Installed the plsfix skill at ${path}`);
 }
 
 /** The description or comment text: --file wins, then the flag or positional. */
@@ -336,6 +425,68 @@ function issueFields(options) {
 
 function given(fields) {
   return Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined));
+}
+
+function templateKind(options, required) {
+  const kind = options.kind?.toLowerCase();
+  if (!kind) {
+    if (required) fail('pass --kind issue, document or project');
+    return undefined;
+  }
+  if (!["issue", "document", "project"].includes(kind)) fail("--kind must be issue, document or project");
+  return kind;
+}
+
+/** --doc "Title=file.md" repeated, or --documents file.json. */
+function templateDocuments(options) {
+  if (options.doc?.length && options.documents !== undefined) fail("use either --doc or --documents, not both");
+  if (options.documents !== undefined) {
+    const raw = existsSync(options.documents) ? readFileSync(options.documents, "utf8") : options.documents;
+    let parsed;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      fail("--documents must be a file of JSON, or JSON itself: a list of { \"title\", \"content\" }");
+    }
+    if (!Array.isArray(parsed)) fail("--documents must be a JSON list of { \"title\", \"content\" }");
+    return parsed;
+  }
+  if (!options.doc?.length) return undefined;
+  return options.doc.map((spec) => {
+    const split = spec.indexOf("=");
+    if (split === -1) return { title: spec.trim(), content: "" };
+    const title = spec.slice(0, split).trim();
+    if (!title) fail('--doc needs a title, like "Spec=spec.md"');
+    const file = spec.slice(split + 1);
+    if (file === "-") return { title, content: readStdin() };
+    if (!existsSync(file)) fail(`no file ${file}`);
+    return { title, content: readFileSync(file, "utf8") };
+  });
+}
+
+/** The fields create-template and update-template send, chosen by kind. */
+function templateFields(kind, options) {
+  if (!kind) return given({ title: options.title, summary: options.summary });
+  const text = bodyText(options, options.description);
+  const fields = { kind };
+  if (options.name !== undefined) fields.name = options.name;
+  if (kind === "issue") {
+    if (options.title !== undefined) fields.title = options.title;
+    if (text !== undefined) fields.description = text;
+    if (options.status) fields.status = options.status[0];
+    if (options.priority !== undefined) fields.priority = options.priority;
+    if (options.label !== undefined) fields.label = options.label;
+    if (options.component !== undefined) fields.component = options.component;
+  } else if (kind === "document") {
+    if (options.title !== undefined) fields.title = options.title;
+    if (text !== undefined) fields.content = text;
+  } else {
+    if (options.summary !== undefined) fields.summary = options.summary;
+    if (text !== undefined) fields.description = text;
+    const documents = templateDocuments(options);
+    if (documents !== undefined) fields.documents = documents;
+  }
+  return given(fields);
 }
 
 /** The options create-project, update-project, create-initiative and update-initiative take. */
@@ -389,6 +540,13 @@ async function main() {
         "remove-issue": { type: "string", multiple: true },
         due: { type: "string" },
         title: { type: "string" },
+        name: { type: "string" },
+        kind: { type: "string" },
+        template: { type: "string" },
+        component: { type: "string" },
+        doc: { type: "string", multiple: true },
+        documents: { type: "string" },
+        dir: { type: "string" },
         archive: { type: "boolean" },
         restore: { type: "boolean" },
         state: { type: "string" },
@@ -408,6 +566,8 @@ async function main() {
   const [command, ...rest] = positionals;
   if (!command || command === "help" || options.help) return console.log(HELP);
   if (command === "login") return login(options);
+  if (command === "skill") return printSkill(options);
+  if (command === "install-skill") return installSkill(options);
 
   const creds = credentials();
   const workspace = options.workspace ? { workspace: options.workspace } : {};
@@ -445,7 +605,9 @@ async function main() {
     }
     case "create":
     case "new": {
-      const args = { ...workspace, ...issueFields(options), title: need(rest.length ? rest.join(" ") : options.title, "a title") };
+      const title = rest.length ? rest.join(" ") : options.title;
+      if (!title && !options.template) fail('create needs a title or --template. Run "fixpls help" for usage.');
+      const args = { ...workspace, ...issueFields(options), ...given({ title, template: options.template }) };
       const description = bodyText(options, options.description);
       if (description !== undefined) args.description = description;
       return out(await call(creds, "create_issue", args), (issue) => console.log(`Created ${issue.key}  ${issue.title}\n${issue.url}`));
@@ -491,6 +653,7 @@ async function main() {
     case "create-project":
     case "create-initiative": {
       const args = { ...workspace, ...planFields(options), name: need(rest.length ? rest.join(" ") : options.title, "a name") };
+      if (command === "create-project" && options.template) args.template = options.template;
       return out(await call(creds, command.replace("-", "_"), args), (plan) => console.log(`Created ${plan.name}\n${plan.url}`));
     }
     case "update-project":
@@ -511,8 +674,16 @@ async function main() {
       return out(await call(creds, "get_document", args), printDocument);
     }
     case "create-doc": {
-      const fields = given({ project: options.project, initiative: options.initiative, content: bodyText(options, options.description) });
-      const args = { ...workspace, ...fields, title: need(rest.length ? rest.join(" ") : options.title, "a title") };
+      const title = rest.length ? rest.join(" ") : options.title;
+      if (!title && !options.template) fail('create-doc needs a title or --template. Run "fixpls help" for usage.');
+      const fields = given({
+        project: options.project,
+        initiative: options.initiative,
+        content: bodyText(options, options.description),
+        template: options.template,
+        title,
+      });
+      const args = { ...workspace, ...fields };
       return out(await call(creds, "create_document", args), (doc) => console.log(`Created ${doc.title}\n${doc.url}`));
     }
     case "update-doc": {
@@ -525,6 +696,42 @@ async function main() {
         document: need(rest.length ? rest.join(" ") : undefined, "a title"),
       };
       return out(await call(creds, "update_document", args), (doc) => console.log(`Saved ${doc.title} (version ${doc.version})\n${doc.url}`));
+    }
+    case "templates": {
+      const args = { ...workspace, ...given({ kind: options.kind ?? rest[0] }) };
+      return out(await call(creds, "list_templates", args), printTemplates);
+    }
+    case "template": {
+      const args = {
+        ...workspace,
+        ...given({ kind: options.kind }),
+        template: need(rest.length ? rest.join(" ") : undefined, "a template name"),
+      };
+      return out(await call(creds, "get_template", args), printTemplate);
+    }
+    case "create-template": {
+      const kind = templateKind(options, true);
+      const args = {
+        ...workspace,
+        ...templateFields(kind, options),
+        kind,
+        name: need(options.name ?? (rest.length ? rest.join(" ") : undefined), "a name"),
+      };
+      return out(await call(creds, "create_template", args), (template) => console.log(`Created ${template.kind} template “${template.name}”`));
+    }
+    case "update-template": {
+      const kind = templateKind(options, true);
+      const template = need(rest.length ? rest.join(" ") : undefined, "a template name");
+      const args = { ...workspace, ...templateFields(kind, options), kind, template };
+      return out(await call(creds, "update_template", args), (saved) => console.log(`Saved ${saved.kind} template “${saved.name}”`));
+    }
+    case "delete-template": {
+      const args = {
+        ...workspace,
+        ...given({ kind: options.kind }),
+        template: need(rest.length ? rest.join(" ") : undefined, "a template name"),
+      };
+      return out(await call(creds, "delete_template", args), (deleted) => console.log(`Deleted ${deleted.kind} template “${deleted.name}”`));
     }
     case "tools": {
       const { tools } = await rpc(creds, "tools/list", {});

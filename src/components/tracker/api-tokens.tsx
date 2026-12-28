@@ -225,6 +225,10 @@ export function ApiTokens() {
             text={`mkdir -p ~/.local/bin && curl -fsSL ${origin}/fixpls.mjs -o ~/.local/bin/fixpls && chmod +x ~/.local/bin/fixpls`}
           />
           <Snippet label="Log in, then try it" text={`fixpls login --url ${origin} --token ${token}\nfixpls list --assignee me`} />
+          <Snippet
+            label="Install the agent skill (Claude Code; add --dir for another skills folder)"
+            text="fixpls install-skill"
+          />
         </Step>
       </div>
     </>

@@ -46,6 +46,8 @@ export interface Tool {
   description: string;
   inputSchema: JsonSchema;
   readOnly: boolean;
+  /** True when the tool deletes something. */
+  destructive?: boolean;
   run: (ctx: ToolContext, args: Args) => Promise<unknown>;
 }
 
@@ -280,6 +282,15 @@ export function findLabel(ws: Workspace, ref: string) {
   if (!found) {
     const names = ws.labels.map((label) => label.name).join(", ") || "none yet";
     throw new ToolError(`No label "${ref}". Labels: ${names}. An admin can add one with create_label.`);
+  }
+  return found;
+}
+
+export function findComponent(ws: Workspace, ref: string) {
+  const found = ws.components.find((component) => component.name.toLowerCase() === ref.toLowerCase() || component.id === ref);
+  if (!found) {
+    const names = ws.components.map((component) => component.name).join(", ") || "none yet";
+    throw new ToolError(`No component "${ref}". Components: ${names}`);
   }
   return found;
 }
@@ -574,3 +585,9 @@ export const REPORTER_ARGS = {
   reporter_source: { type: "string", description: `Where the issue came from: ${REPORTER_SOURCES.join(", ")}. New top-level issues from Client go to triage.` },
 };
 export const PROJECT_ARG = { type: "string", description: "Project name, id or link" };
+export const TEMPLATE_ARG = { type: "string", description: "Template name or id" };
+export const TEMPLATE_KIND_ARG = {
+  type: "string",
+  enum: ["issue", "document", "project"],
+  description: "What the template creates: an issue, a document or a project.",
+};

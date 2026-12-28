@@ -548,6 +548,99 @@ export interface Database {
           updated_at?: string;
         };
       };
+      document_templates: {
+        Row: {
+          id: string;
+          workspace_id: string;
+          name: string;
+          title: string;
+          content: string;
+          created_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          workspace_id: string;
+          name: string;
+          title?: string;
+          content?: string;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          workspace_id?: string;
+          name?: string;
+          title?: string;
+          content?: string;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+      };
+      project_templates: {
+        Row: {
+          id: string;
+          workspace_id: string;
+          name: string;
+          summary: string | null;
+          description: string | null;
+          created_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          workspace_id: string;
+          name: string;
+          summary?: string | null;
+          description?: string | null;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          workspace_id?: string;
+          name?: string;
+          summary?: string | null;
+          description?: string | null;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+      };
+      project_template_documents: {
+        Row: {
+          id: string;
+          template_id: string;
+          workspace_id: string;
+          position: number;
+          title: string;
+          content: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          template_id: string;
+          workspace_id: string;
+          position?: number;
+          title: string;
+          content?: string;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          template_id?: string;
+          workspace_id?: string;
+          position?: number;
+          title?: string;
+          content?: string;
+          created_at?: string;
+        };
+      };
       attachments: {
         Row: {
           id: string;

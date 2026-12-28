@@ -97,6 +97,85 @@ function seedMilestones() {
   if (typeof window !== "undefined") localStorage.setItem("plsfix_demo_milestones_v1", "true");
 }
 
+function seedPlanningTemplates() {
+  const now = new Date().toISOString();
+  const wsId = sid(1);
+  setTable("document_templates", [
+    {
+      id: sid(1300),
+      workspace_id: wsId,
+      name: "Spec",
+      title: "",
+      content: [
+        "## Problem",
+        "",
+        "## Goals",
+        "- ",
+        "",
+        "## Proposal",
+        "",
+        "## Open questions",
+        "- [ ] ",
+      ].join("\n"),
+      created_by: "demo-user-1",
+      created_at: now,
+      updated_at: now,
+    },
+    {
+      id: sid(1301),
+      workspace_id: wsId,
+      name: "Decision record",
+      title: "Decision: ",
+      content: ["## Context", "", "## Decision", "", "## Consequences", ""].join("\n"),
+      created_by: "demo-user-1",
+      created_at: now,
+      updated_at: now,
+    },
+  ]);
+  setTable("project_templates", [
+    {
+      id: sid(1310),
+      workspace_id: wsId,
+      name: "Launch",
+      summary: "Ship {{project}} to the public",
+      description: [
+        "## Goal",
+        "Make {{project}} ready for people outside the team.",
+        "",
+        "## Before launch",
+        "- [ ] Review the spec",
+        "- [ ] Check the launch plan",
+      ].join("\n"),
+      created_by: "demo-user-1",
+      created_at: now,
+      updated_at: now,
+    },
+  ]);
+  setTable("project_template_documents", [
+    {
+      id: sid(1320),
+      template_id: sid(1310),
+      workspace_id: wsId,
+      position: 0,
+      title: "{{project}} spec",
+      content: ["## Problem", "", "## Goals", "", "## Proposal", ""].join("\n"),
+      created_at: now,
+    },
+    {
+      id: sid(1321),
+      template_id: sid(1310),
+      workspace_id: wsId,
+      position: 1,
+      title: "{{project}} launch plan",
+      content: ["## Checklist", "- [ ] Announce", "- [ ] Watch the dashboards", ""].join("\n"),
+      created_at: now,
+    },
+  ]);
+  if (typeof window !== "undefined") {
+    localStorage.setItem("plsfix_demo_planning_templates_v1", "true");
+  }
+}
+
 function migrateProjectHealth() {
   const map: Record<string, string> = {
     backlog: "on_track",
@@ -123,6 +202,7 @@ function seed() {
     if (localStorage.getItem(SEED_VERSION)) {
       if (!localStorage.getItem(DEPENDENCIES_SEEDED)) seedDependencies();
       if (!localStorage.getItem("plsfix_demo_milestones_v1")) seedMilestones();
+      if (!localStorage.getItem("plsfix_demo_planning_templates_v1")) seedPlanningTemplates();
       migrateProjectHealth();
       return;
     }
@@ -393,6 +473,7 @@ function seed() {
   ]);
   seedDependencies();
   seedMilestones();
+  seedPlanningTemplates();
   const subscription = (n: number, user_id: string, page: Record<string, unknown>) => ({
     id: sid(n),
     workspace_id: wsId,
@@ -933,6 +1014,10 @@ class MockQueryBuilder {
   private executeDelete(): MockResult {
     const current = this.rows;
     const toDelete = current.filter((r) => this.filters.every((f) => f(r)));
+    if (this.tableName === "project_templates") {
+      const ids = new Set(toDelete.map((row) => row.id));
+      setTable("project_template_documents", getTable("project_template_documents").filter((doc) => !ids.has(doc.template_id)));
+    }
     if (this.tableName === "milestones" || this.tableName === "projects") {
       const ids = new Set(toDelete.map((row) => row.id));
       if (this.tableName === "projects") {
