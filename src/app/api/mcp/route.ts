@@ -18,6 +18,7 @@ const INSTRUCTIONS = [
   "Break an issue into steps with sub-issues (create_issue with `parent`).",
   "Call get_workspace to learn a workspace's statuses, labels, projects and members before filtering or writing with them.",
   "Templates prefill new work: list_templates and get_template, then pass `template` to create_issue, create_document or create_project. A project template also creates its documents inside the project.",
+  "Handoff states sit at the top of templated documents and issue descriptions: `NEEDS HUMAN REVIEW` means do not execute yet; `READY FOR AGENT` means a person approved the scope; `AGENT WORKING` means you are executing. Finish by returning to `NEEDS HUMAN REVIEW` with evidence and a named reviewer. On issues, keep the matching label (`Needs human review`, `Agent ready`, `Agent working`) in step.",
   "Everything you do is recorded as the person who created the API token.",
 ].join("\n");
 

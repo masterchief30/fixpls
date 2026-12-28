@@ -139,6 +139,12 @@ Create, read, update or delete them with `list_templates`, `get_template`, `crea
 `delete_template` (or `fixpls templates`, `fixpls create-template`, and so on). Use one by passing `template` to
 `create_issue`, `create_document` or `create_project`; explicit fields override the template's defaults.
 
+Documents and handoff briefs start with a state block: `NEEDS HUMAN REVIEW` means a person owns the next action, while
+`READY FOR AGENT` means the scope is approved and an agent can execute. Agents record `AGENT WORKING` while executing and
+return finished work to `NEEDS HUMAN REVIEW` with evidence and a named reviewer. Issues use the matching labels
+`Needs human review`, `Agent ready` and `Agent working`. The standard library covers feature delivery, agent
+assignments, discovery and decisions, client onboarding, quarter-end close and incident recovery.
+
 ```bash
 fixpls create-template "Spec" --kind document --file spec.md
 fixpls create-template "Launch" --kind project --file overview.md --doc "Spec=spec.md" --doc "Launch plan=plan.md"

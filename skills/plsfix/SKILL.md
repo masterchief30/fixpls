@@ -82,6 +82,23 @@ Use a template by passing `template` (a name or id) to `create_issue`, `create_d
 
 For the CLI: `--doc "Title=file.md"` adds a document to a project template (repeat it for several), or `--documents list.json` takes a JSON list of `{ "title", "content" }`. `--file` supplies the issue/document description or content; for a project template it is the overview.
 
+### Agent handoff states
+
+Documents and issue descriptions from the standard templates start with a handoff block. Keep it at the top and update it as ownership moves:
+
+- `NEEDS HUMAN REVIEW` — a human owns the next action. Do not start execution; read the human decisions and wait for approval.
+- `READY FOR AGENT` — a human approved the scope. You own the next action; change the state to `AGENT WORKING` before starting.
+- `AGENT WORKING` — an agent is executing. When finished, record what changed and how it was verified, then change the state to `NEEDS HUMAN REVIEW` and name the reviewer.
+- Never move a document or issue from `NEEDS HUMAN REVIEW` to agent execution on your own. Moving to `READY FOR AGENT` is a human decision.
+
+Workspaces using this convention can have the labels `Agent ready`, `Agent working` and `Needs human review` for issues. An issue has one label: set it to match the handoff state. The standard templates are grouped so you can pick by intent:
+
+- **Projects**: `Feature delivery`, `Agent assignment`, `Discovery and decision`, `Client onboarding`, `Quarter-end close`, `Incident and recovery`.
+- **Documents**: `Project brief`, `Feature spec`, `Agent handoff`, `Decision record`, `Investigation`, `Verification plan`, `Release and rollback plan`, `Runbook`, `Client onboarding plan`, `Data migration and backfill plan`, `Quarter-end close`, `Approval log`, `Incident postmortem`.
+- **Issues**: `Agent task`, `Human review`, `Bug report`, `Feature request`.
+
+Templates vary by workspace. Run `list_templates` first and use the closest fit; a human approves scope before agent execution. Keep every document readable by a person: decisions, evidence, boundaries and stop conditions stay explicit.
+
 ## Working with issues
 
 **Everything you write appears under the user's name**, and other members, sometimes clients, can see it and may be notified. Make the changes the user asked for. Ask before you comment, @mention someone, reassign, close or archive on your own initiative.
@@ -90,7 +107,7 @@ For the CLI: `--doc "Title=file.md"` adds a document to a project template (repe
 
 **Working on an issue.** Read it in full, with its sub-issues and relations. If the user wants its progress tracked, set the workspace's in-progress status when you start. When you finish, comment with what changed and how it was checked, and move it to a completed status only once that is true.
 
-**Specs and plans.** Write them as documents, in the project they belong to. Look for a fitting document or project template with `list_templates` first. If there is no fitting project, ask whether to create one or leave the document in the workspace. Turn the steps into issues with the same `project`, use `parent` for steps of steps and `blocks` where the order matters, and mention their keys in the document: they show as links. A spec for a single issue can stay in that issue's description. Some workspaces kept plans in issues labelled `Spec` or `Plan` before documents existed, so search both.
+**Specs and plans.** Write them as documents, in the project they belong to. Look for a fitting document or project template with `list_templates` first. If there is no fitting project, ask whether to create one or leave the document in the workspace. Turn the steps into issues with the same `project`, use `parent` for steps of steps and `blocks` where the order matters, and mention their keys in the document: they show as links. A spec for a single issue can stay in that issue's description. Some workspaces kept plans in issues labelled `Spec` or `Plan` before documents existed, so search both. Every document should leave a person able to decide and an agent able to execute: keep the handoff state, human decisions, scope boundaries, stop conditions and verification evidence current.
 
 **Initiatives** are the company's goals. Link work to one when the user asks; don't create one on your own initiative.
 
