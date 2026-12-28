@@ -36,6 +36,7 @@ import {
   usePlanningPickers,
   type PlanningNav,
 } from "./planning-ui";
+import { ProjectDependencyChips } from "./project-dependencies";
 import { PageMenu, PlanningFooter, useIssuesByProject } from "./projects";
 import { toast } from "./toaster";
 import { useTracker, useTrackerActions } from "./tracker-provider";
@@ -227,6 +228,7 @@ export function InitiativePage({
                       name={project.name}
                       detail={
                         <>
+                          <ProjectDependencyChips project={project} issuesByProject={projectIssues} />
                           <TargetLabel date={project.target_date} closed={isClosedProject(project.status)} className="hidden sm:inline-flex" />
                           <ProgressLabel progress={progressOf(projectIssues.get(project.id) ?? [])} className="w-14 shrink-0" />
                         </>

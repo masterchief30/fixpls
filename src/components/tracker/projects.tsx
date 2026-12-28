@@ -2,7 +2,7 @@
 
 import { Tabs } from "@base-ui/react/tabs";
 import { useEffect, useMemo, useState } from "react";
-import { Copy, Link2, ListFilter, MoreHorizontal, Plus, Trash2 } from "lucide-react";
+import { Copy, Link2, ListFilter, MoreHorizontal, OctagonAlert, Plus, Trash2 } from "lucide-react";
 import {
   INITIATIVE_STATUSES,
   PROJECT_STATUSES,
@@ -10,11 +10,12 @@ import {
   projectMilestones,
   progressOf,
   projectContributors,
+  projectDependenciesOf,
   projectStatusLabel,
   sortInitiatives,
   sortProjects,
 } from "@/lib/planning";
-import { NONE, toDateValue } from "@/lib/tracker";
+import { NONE, formatDue, toDateValue } from "@/lib/tracker";
 import type { Item, Project, ProjectStatus } from "@/lib/types";
 import {
   DropdownMenu,
@@ -53,6 +54,13 @@ import {
 } from "./planning-ui";
 import { toast } from "./toaster";
 import { MilestonesSection } from "./milestones";
+import {
+  ProjectBlockedBanner,
+  ProjectDependenciesSection,
+  ProjectDependencyChips,
+  useProjectDependencyPicker,
+} from "./project-dependencies";
+import { ProjectGantt } from "./project-gantt";
 import { useTracker, useTrackerActions } from "./tracker-provider";
 
 export const PROJECT_STATUS_OPTIONS = PROJECT_STATUSES.map((s) => ({
@@ -80,11 +88,32 @@ export function ProjectsPage({ nav, onCreate }: { nav: PlanningNav; onCreate: ()
   const data = useTracker();
   const issues = useIssuesByProject();
   const [filters, setFilters] = useState<ProjectFilters>(EMPTY_PROJECT_FILTERS);
+  const [view, setView] = useState<"list" | "timeline">("list");
   const projects = sortProjects(filterProjects(data.projects, filters, data, issues));
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <PageHeader crumbs={[{ label: "Projects" }]} onOpenSidebar={nav.openSidebar}>
+        {data.projects.length > 0 && (
+          <div role="group" aria-label="Projects layout" className="inline-flex rounded-md border border-line p-0.5">
+            {(
+              [
+                ["list", "List"],
+                ["timeline", "Timeline"],
+              ] as const
+            ).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={view === value}
+                onClick={() => setView(value)}
+                className="rounded px-2.5 py-0.5 text-[12px] text-fg-muted hover:text-fg aria-pressed:bg-fg-strong/[0.08] aria-pressed:text-fg-strong"
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
         <ProjectFilterMenu filters={filters} setFilters={setFilters} />
         <PrimaryButton onClick={onCreate}>
           <Plus className="size-3.5" /> New project
@@ -111,6 +140,8 @@ export function ProjectsPage({ nav, onCreate }: { nav: PlanningNav; onCreate: ()
             Clear filters
           </PrimaryButton>
         </PlanningEmpty>
+      ) : view === "timeline" ? (
+        <ProjectGantt projects={projects} issuesByProject={issues} onOpen={nav.openProject} />
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto pb-20">
           {PROJECT_STATUSES.map(({ value, label }) => {
@@ -129,6 +160,7 @@ export function ProjectsPage({ nav, onCreate }: { nav: PlanningNav; onCreate: ()
                       key={project.id}
                       project={project}
                       issues={issues.get(project.id) ?? []}
+                      issuesByProject={issues}
                       onOpen={() => nav.openProject(project.id)}
                     />
                   ))}
@@ -142,7 +174,17 @@ export function ProjectsPage({ nav, onCreate }: { nav: PlanningNav; onCreate: ()
   );
 }
 
-function ProjectRow({ project, issues, onOpen }: { project: Project; issues: Item[]; onOpen: () => void }) {
+function ProjectRow({
+  project,
+  issues,
+  issuesByProject,
+  onOpen,
+}: {
+  project: Project;
+  issues: Item[];
+  issuesByProject: Map<string, Item[]>;
+  onOpen: () => void;
+}) {
   const data = useTracker();
   return (
     <li className="border-b border-line/60">
@@ -152,6 +194,17 @@ function ProjectRow({ project, issues, onOpen }: { project: Project; issues: Ite
           <span className="truncate text-[13px] font-medium text-fg-strong">{project.name}</span>
           {project.summary && <span className="hidden min-w-0 truncate text-[12.5px] text-fg-subtle md:inline">{project.summary}</span>}
         </span>
+        <ProjectDependencyChips project={project} issuesByProject={issuesByProject} />
+        {project.start_date && (
+          <span
+            suppressHydrationWarning
+            title={`Start date: ${formatDue(project.start_date)}`}
+            className="hidden shrink-0 text-[12px] text-fg-subtle tabular-nums lg:inline"
+          >
+            {formatDue(project.start_date)}
+            {project.target_date ? " →" : ""}
+          </span>
+        )}
         <TargetLabel date={project.target_date} closed={isClosedProject(project.status)} className="hidden sm:inline-flex" />
         <ProgressLabel progress={progressOf(issues)} className="w-14 shrink-0" />
         <span className="hidden w-[52px] shrink-0 justify-end md:flex">
@@ -206,8 +259,9 @@ export function ProjectPage({
   const data = useTracker();
   const { updateProject, updateIssue, deleteProject, createDocument } = useTrackerActions();
   const { pickIssues } = usePlanningPickers();
+  const issuesByProject = useIssuesByProject();
   const [deleting, setDeleting] = useState(false);
-  const issues = data.items.filter((item) => item.project_id === project.id);
+  const issues = issuesByProject.get(project.id) ?? [];
   const [today, setToday] = useState(() => toDateValue(new Date()));
   useEffect(() => {
     const midnight = new Date();
@@ -270,8 +324,9 @@ export function ProjectPage({
             <div className="mx-auto w-full max-w-[760px] px-4 pt-6 pb-16 sm:px-8 lg:pt-10">
               <EditableTitle title={project.name} label="Project name" onSave={(name) => void updateProject(project.id, { name })} />
               <SummaryInput value={project.summary} onSave={(summary) => void updateProject(project.id, { summary })} />
+              <ProjectBlockedBanner project={project} issuesByProject={issuesByProject} onOpenProject={nav.openProject} />
               <div className="mt-5 rounded-lg border border-line px-3 py-2 lg:hidden">
-                <ProjectProperties project={project} nav={nav} />
+                <ProjectProperties project={project} issuesByProject={issuesByProject} nav={nav} />
               </div>
               <MarkdownEditor
                 source={project.description ?? ""}
@@ -281,12 +336,13 @@ export function ProjectPage({
                 onSave={(description) => updateProject(project.id, { description: description || null })}
                 className="mt-5"
               />
+              <ProjectDependenciesSection project={project} issuesByProject={issuesByProject} onOpenProject={nav.openProject} />
               <DocumentsSection documents={documents} onCreate={() => void addDocument()} onOpen={nav.openDocument} />
               <MilestonesSection key={project.id} projectId={project.id} milestones={milestones} issues={issues} />
             </div>
           </main>
           <aside className="hidden w-[300px] shrink-0 overflow-y-auto border-l border-line px-4 py-4 lg:block">
-            <ProjectProperties project={project} nav={nav} />
+            <ProjectProperties project={project} issuesByProject={issuesByProject} nav={nav} />
           </aside>
         </Tabs.Panel>
         <Tabs.Panel value="issues" className="min-h-0 flex-1 overflow-y-auto px-4 pb-12 sm:px-8">
@@ -310,10 +366,23 @@ export function ProjectPage({
   );
 }
 
-function ProjectProperties({ project, nav }: { project: Project; nav: PlanningNav }) {
+function ProjectProperties({
+  project,
+  issuesByProject,
+  nav,
+}: {
+  project: Project;
+  issuesByProject: Map<string, Item[]>;
+  nav: PlanningNav;
+}) {
   const data = useTracker();
   const { updateProject, setInitiativeProject, setProjectContributors } = useTrackerActions();
   const { openPicker, pickStatus, pickPerson, pickDate } = usePlanningPickers();
+  const { pickDependency } = useProjectDependencyPicker();
+  const dependencies = projectDependenciesOf(project.id, data.projects, data.projectDependencies, issuesByProject);
+  const startConflict = dependencies.dateConflicts.find((entry) => entry.dateConflict === "starts_before_blocker_due");
+  const targetConflict = dependencies.dateConflicts.find((entry) => entry.dateConflict === "due_before_blocker_due");
+  const invertedDates = !!project.start_date && !!project.target_date && project.target_date < project.start_date;
   const linked = data.initiatives.filter((i) =>
     data.initiativeProjects.some((l) => l.initiative_id === i.id && l.project_id === project.id)
   );
@@ -406,28 +475,65 @@ function ProjectProperties({ project, nav }: { project: Project; nav: PlanningNa
         </div>
       </PropRow>
       <PropRow label="Start date">
-        <PropAction
-          muted={!project.start_date}
-          onClick={(anchor) =>
-            pickDate(anchor, "start date", project.start_date, (start_date) => void updateProject(project.id, { start_date }))
-          }
-        >
-          <DateValue date={project.start_date} empty="Set start date" />
-        </PropAction>
+        <div className="flex min-w-0 flex-col items-start">
+          <PropAction
+            muted={!project.start_date}
+            onClick={(anchor) =>
+              pickDate(anchor, "start date", project.start_date, (start_date) => void updateProject(project.id, { start_date }))
+            }
+          >
+            <DateValue date={project.start_date} empty="Set start date" />
+          </PropAction>
+          {startConflict && (
+            <p className="text-[11px] leading-snug text-amber-600 dark:text-amber-400">
+              Before {startConflict.project.name} is due
+            </p>
+          )}
+        </div>
       </PropRow>
       <PropRow label="Target date">
-        <PropAction
-          muted={!project.target_date}
-          onClick={(anchor) =>
-            pickDate(anchor, "target date", project.target_date, (target_date) => void updateProject(project.id, { target_date }))
-          }
-        >
-          {project.target_date ? (
-            <TargetLabel date={project.target_date} closed={isClosedProject(project.status)} className="text-[13px]" />
-          ) : (
-            <DateValue date={null} empty="Set target date" />
+        <div className="flex min-w-0 flex-col items-start">
+          <PropAction
+            muted={!project.target_date}
+            onClick={(anchor) =>
+              pickDate(anchor, "target date", project.target_date, (target_date) => void updateProject(project.id, { target_date }))
+            }
+          >
+            {project.target_date ? (
+              <TargetLabel date={project.target_date} closed={isClosedProject(project.status)} className="text-[13px]" />
+            ) : (
+              <DateValue date={null} empty="Set target date" />
+            )}
+          </PropAction>
+          {invertedDates && (
+            <p className="text-[11px] leading-snug text-amber-600 dark:text-amber-400">Target date is before start date</p>
           )}
-        </PropAction>
+          {!invertedDates && targetConflict && (
+            <p className="text-[11px] leading-snug text-amber-600 dark:text-amber-400">
+              Before {targetConflict.project.name} is due
+            </p>
+          )}
+        </div>
+      </PropRow>
+      <PropRow label="Dependencies">
+        <div className="flex min-w-0 flex-col items-start">
+          {dependencies.blockedBy.map((entry) => (
+            <PropAction key={entry.dependency.id} onClick={() => nav.openProject(entry.project.id)}>
+              <OctagonAlert className={`size-3.5 shrink-0 ${entry.complete ? "text-emerald-500" : "text-[#eb5757]"}`} />
+              <span className="truncate">{entry.project.name}</span>
+            </PropAction>
+          ))}
+          {dependencies.blocking.map((entry) => (
+            <PropAction key={entry.dependency.id} onClick={() => nav.openProject(entry.project.id)}>
+              <OctagonAlert className="size-3.5 shrink-0 text-[#f2994a]" />
+              <span className="truncate">Blocks {entry.project.name}</span>
+            </PropAction>
+          ))}
+          <PropAction muted onClick={(anchor) => pickDependency(project, anchor)}>
+            <Plus className="size-3.5" />
+            {dependencies.blockedBy.length + dependencies.blocking.length > 0 ? "Add" : "Add dependency"}
+          </PropAction>
+        </div>
       </PropRow>
       <PropRow label="Initiatives">
         <div className="flex min-w-0 flex-col items-start">

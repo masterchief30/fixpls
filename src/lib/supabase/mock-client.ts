@@ -6,6 +6,7 @@ type MockResult = { data: unknown; error: MockError };
 
 const SEED_VERSION = "plsfix_demo_seeded_v9";
 const DEPENDENCIES_SEEDED = "plsfix_demo_dependencies_v1";
+const PROJECT_DEPENDENCIES_SEEDED = "plsfix_demo_project_dependencies_v1";
 
 function uuidv4() {
   if (typeof crypto !== "undefined" && crypto.randomUUID) {
@@ -176,6 +177,35 @@ function seedPlanningTemplates() {
   }
 }
 
+function seedProjectDependencies() {
+  const projects = new Set(getTable("projects").map((project) => project.id));
+  const deps = getTable("project_dependencies");
+  const blocker = sid(1000);
+  const blocked = sid(1001);
+  if (
+    projects.has(blocker) &&
+    projects.has(blocked) &&
+    !deps.some(
+      (dep) =>
+        (dep.blocker_project_id === blocker && dep.blocked_project_id === blocked) ||
+        (dep.blocker_project_id === blocked && dep.blocked_project_id === blocker)
+    )
+  ) {
+    deps.push({
+      id: sid(1350),
+      workspace_id: sid(1),
+      blocker_project_id: blocker,
+      blocked_project_id: blocked,
+      created_by: "demo-user-1",
+      created_at: new Date().toISOString(),
+    });
+    setTable("project_dependencies", deps);
+  }
+  if (typeof window !== "undefined") {
+    localStorage.setItem(PROJECT_DEPENDENCIES_SEEDED, "true");
+  }
+}
+
 function migrateProjectHealth() {
   const map: Record<string, string> = {
     backlog: "on_track",
@@ -203,6 +233,7 @@ function seed() {
       if (!localStorage.getItem(DEPENDENCIES_SEEDED)) seedDependencies();
       if (!localStorage.getItem("plsfix_demo_milestones_v1")) seedMilestones();
       if (!localStorage.getItem("plsfix_demo_planning_templates_v1")) seedPlanningTemplates();
+      if (!localStorage.getItem(PROJECT_DEPENDENCIES_SEEDED)) seedProjectDependencies();
       migrateProjectHealth();
       return;
     }
@@ -395,9 +426,16 @@ function seed() {
       summary: "Invoices and reports clients can trust",
       status: "at_risk",
       lead_id: ALEX_ID,
+      start_date: inDays(15),
       target_date: inDays(30),
     }),
-    project(1002, { name: "Client portal refresh", summary: "Dark mode and exports", status: "off_track" }),
+    project(1002, {
+      name: "Client portal refresh",
+      summary: "Dark mode and exports",
+      status: "off_track",
+      start_date: inDays(2),
+      target_date: inDays(21),
+    }),
   ]);
   // Sam has no issues in this project, so they're only a contributor because they were added.
   setTable("project_contributors", [{ project_id: sid(1001), user_id: SAM_ID, workspace_id: wsId, created_at: ago(24 * 9) }]);
@@ -474,6 +512,7 @@ function seed() {
   seedDependencies();
   seedMilestones();
   seedPlanningTemplates();
+  seedProjectDependencies();
   const subscription = (n: number, user_id: string, page: Record<string, unknown>) => ({
     id: sid(n),
     workspace_id: wsId,
@@ -964,6 +1003,37 @@ class MockQueryBuilder {
   private executeInsert(): MockResult {
     const arr = Array.isArray(this.insertValues!) ? this.insertValues! : [this.insertValues!];
     const current = this.rows;
+    if (this.tableName === "project_dependencies") {
+      const staged = [...current];
+      for (const v of arr) {
+        const blocker = String(v.blocker_project_id ?? "");
+        const blocked = String(v.blocked_project_id ?? "");
+        const workspaceId = String(v.workspace_id ?? "");
+        if (!blocker || !blocked || blocker === blocked) {
+          return { data: null, error: { message: "A project cannot depend on itself" } };
+        }
+        if (staged.some((row) => row.blocker_project_id === blocker && row.blocked_project_id === blocked)) {
+          return { data: null, error: { message: "duplicate key value violates unique constraint" } };
+        }
+        const downstream = new Set<string>([blocked]);
+        const queue = [blocked];
+        while (queue.length > 0) {
+          const cur = queue.shift()!;
+          for (const row of staged) {
+            if (row.workspace_id !== workspaceId || row.blocker_project_id !== cur) continue;
+            const next = String(row.blocked_project_id);
+            if (next === blocker) {
+              return { data: null, error: { message: "This dependency would create a circular dependency between projects" } };
+            }
+            if (!downstream.has(next)) {
+              downstream.add(next);
+              queue.push(next);
+            }
+          }
+        }
+        staged.push(v);
+      }
+    }
     const inserted = arr.map((v) => {
       if (this.upsertConflictCols.length > 0) {
         const existingIdx = current.findIndex((row) =>
@@ -1022,6 +1092,10 @@ class MockQueryBuilder {
       const ids = new Set(toDelete.map((row) => row.id));
       if (this.tableName === "projects") {
         setTable("milestones", getTable("milestones").filter((m) => !ids.has(m.project_id)));
+        setTable(
+          "project_dependencies",
+          getTable("project_dependencies").filter((d) => !ids.has(d.blocker_project_id) && !ids.has(d.blocked_project_id))
+        );
       }
       setTable("items", getTable("items").map((item) => {
         if (this.tableName === "projects" && ids.has(item.project_id)) return { ...item, project_id: null, milestone_id: null };

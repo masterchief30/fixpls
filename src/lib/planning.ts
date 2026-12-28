@@ -1,5 +1,16 @@
 import { isDoneStatus, statusMeta } from "./tracker";
-import type { Initiative, InitiativeItem, InitiativeProject, InitiativeStatus, Item, Milestone, Project, ProjectContributor, ProjectStatus } from "./types";
+import type {
+  Initiative,
+  InitiativeItem,
+  InitiativeProject,
+  InitiativeStatus,
+  Item,
+  Milestone,
+  Project,
+  ProjectContributor,
+  ProjectDependency,
+  ProjectStatus,
+} from "./types";
 
 /** Project health statuses, healthiest first. */
 export const PROJECT_STATUSES: { value: ProjectStatus; label: string }[] = [
@@ -62,6 +73,187 @@ export function progressOf(issues: Pick<Item, "status" | "archived_at">[]): Prog
     if (isDoneStatus(issue.status)) done += 1;
   }
   return { done, total, value: total === 0 ? 0 : done / total };
+}
+
+/** A project is complete once it has work and every non-canceled issue is done. */
+export function isProjectComplete(issues: Pick<Item, "status" | "archived_at">[]) {
+  const progress = progressOf(issues);
+  return progress.total > 0 && progress.done === progress.total;
+}
+
+export type ProjectDependencyConflict = "starts_before_blocker_due" | "due_before_blocker_due";
+
+export interface ProjectDependencyEntry {
+  dependency: ProjectDependency;
+  project: Project;
+  progress: Progress;
+  complete: boolean;
+  dateConflict: ProjectDependencyConflict | null;
+}
+
+export interface ProjectDependencySummary {
+  /** Prerequisites that must complete before this project. */
+  blockedBy: ProjectDependencyEntry[];
+  /** Downstream projects waiting for this project to complete. */
+  blocking: ProjectDependencyEntry[];
+  /** Unfinished prerequisites currently blocking this project. */
+  activeBlockers: ProjectDependencyEntry[];
+  /** Unfinished downstream projects currently blocked by this project. */
+  activeBlocking: ProjectDependencyEntry[];
+  /** True while this project is unfinished and has unfinished prerequisites. */
+  isBlocked: boolean;
+  isComplete: boolean;
+  /** Unfinished prerequisites whose target date conflicts with this project's dates. */
+  dateConflicts: ProjectDependencyEntry[];
+}
+
+/** Whether making `blockerId` block `blockedId` would create a self-link or cycle. */
+export function projectDependencyCreatesCycle(
+  dependencies: Pick<ProjectDependency, "blocker_project_id" | "blocked_project_id">[],
+  blockerId: string,
+  blockedId: string
+) {
+  if (blockerId === blockedId) return true;
+  const downstream = new Set<string>([blockedId]);
+  const queue = [blockedId];
+  while (queue.length > 0) {
+    const current = queue.shift()!;
+    for (const dep of dependencies) {
+      if (dep.blocker_project_id !== current) continue;
+      if (dep.blocked_project_id === blockerId) return true;
+      if (!downstream.has(dep.blocked_project_id)) {
+        downstream.add(dep.blocked_project_id);
+        queue.push(dep.blocked_project_id);
+      }
+    }
+  }
+  return false;
+}
+
+export function projectDependencyConflict(
+  blocked: Pick<Project, "start_date" | "target_date">,
+  blocker: Pick<Project, "target_date">,
+  blockerComplete: boolean
+): ProjectDependencyConflict | null {
+  if (blockerComplete || !blocker.target_date) return null;
+  if (blocked.start_date && blocked.start_date < blocker.target_date) return "starts_before_blocker_due";
+  if (blocked.target_date && blocked.target_date < blocker.target_date) return "due_before_blocker_due";
+  return null;
+}
+
+/** Dependencies of one project, with completion and date-conflict checks. */
+export function projectDependenciesOf(
+  projectId: string,
+  projects: Project[],
+  dependencies: ProjectDependency[],
+  issuesByProject: Map<string, Pick<Item, "status" | "archived_at">[]>
+): ProjectDependencySummary {
+  const byId = new Map(projects.map((p) => [p.id, p]));
+  const self = byId.get(projectId);
+  const selfIssues = issuesByProject.get(projectId) ?? [];
+  const selfComplete = isProjectComplete(selfIssues);
+
+  const blockedBy: ProjectDependencyEntry[] = [];
+  const blocking: ProjectDependencyEntry[] = [];
+
+  for (const dependency of dependencies) {
+    if (dependency.blocked_project_id === projectId) {
+      const other = byId.get(dependency.blocker_project_id);
+      if (!other) continue;
+      const progress = progressOf(issuesByProject.get(other.id) ?? []);
+      const complete = progress.total > 0 && progress.done === progress.total;
+      blockedBy.push({
+        dependency,
+        project: other,
+        progress,
+        complete,
+        dateConflict: self ? projectDependencyConflict(self, other, complete) : null,
+      });
+    } else if (dependency.blocker_project_id === projectId) {
+      const other = byId.get(dependency.blocked_project_id);
+      if (!other) continue;
+      const progress = progressOf(issuesByProject.get(other.id) ?? []);
+      const complete = progress.total > 0 && progress.done === progress.total;
+      blocking.push({
+        dependency,
+        project: other,
+        progress,
+        complete,
+        dateConflict: self ? projectDependencyConflict(other, self, selfComplete) : null,
+      });
+    }
+  }
+
+  const byOrder = (a: ProjectDependencyEntry, b: ProjectDependencyEntry) =>
+    Number(a.complete) - Number(b.complete) ||
+    (a.project.target_date ?? "9999").localeCompare(b.project.target_date ?? "9999") ||
+    a.project.name.localeCompare(b.project.name);
+  blockedBy.sort(byOrder);
+  blocking.sort(byOrder);
+
+  const activeBlockers = blockedBy.filter((entry) => !entry.complete);
+  const activeBlocking = selfComplete ? [] : blocking.filter((entry) => !entry.complete);
+  const dateConflicts = selfComplete ? [] : activeBlockers.filter((entry) => entry.dateConflict !== null);
+
+  return {
+    blockedBy,
+    blocking,
+    activeBlockers,
+    activeBlocking,
+    isBlocked: !selfComplete && activeBlockers.length > 0,
+    isComplete: selfComplete,
+    dateConflicts,
+  };
+}
+
+/** Topological order (prerequisites before dependents), breaking ties with `sortProjects`. */
+export function orderProjectsByDependencies<T extends Pick<Project, "id" | "status" | "target_date" | "name">>(
+  projects: T[],
+  dependencies: Pick<ProjectDependency, "blocker_project_id" | "blocked_project_id">[]
+): T[] {
+  const sorted = sortProjects(projects);
+  const rank = new Map(sorted.map((p, index) => [p.id, index]));
+  const inDegree = new Map(sorted.map((p) => [p.id, 0]));
+  const outgoing = new Map<string, string[]>();
+  const seenEdge = new Set<string>();
+
+  for (const dep of dependencies) {
+    if (!rank.has(dep.blocker_project_id) || !rank.has(dep.blocked_project_id)) continue;
+    const key = `${dep.blocker_project_id}->${dep.blocked_project_id}`;
+    if (seenEdge.has(key)) continue;
+    seenEdge.add(key);
+    inDegree.set(dep.blocked_project_id, (inDegree.get(dep.blocked_project_id) ?? 0) + 1);
+    const list = outgoing.get(dep.blocker_project_id) ?? [];
+    list.push(dep.blocked_project_id);
+    outgoing.set(dep.blocker_project_id, list);
+  }
+
+  const ready = sorted.filter((p) => (inDegree.get(p.id) ?? 0) === 0);
+  const ordered: T[] = [];
+  const byId = new Map(sorted.map((p) => [p.id, p]));
+
+  while (ready.length > 0) {
+    ready.sort((a, b) => (rank.get(a.id) ?? 0) - (rank.get(b.id) ?? 0));
+    const current = ready.shift()!;
+    ordered.push(current);
+    for (const nextId of outgoing.get(current.id) ?? []) {
+      const remaining = (inDegree.get(nextId) ?? 1) - 1;
+      inDegree.set(nextId, remaining);
+      if (remaining === 0) {
+        const next = byId.get(nextId);
+        if (next) ready.push(next);
+      }
+    }
+  }
+
+  if (ordered.length < sorted.length) {
+    const included = new Set(ordered.map((p) => p.id));
+    for (const p of sorted) {
+      if (!included.has(p.id)) ordered.push(p);
+    }
+  }
+
+  return ordered;
 }
 
 export function projectMilestones(milestones: Milestone[], projectId: string, issues: Item[], today: string) {

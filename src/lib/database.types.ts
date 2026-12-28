@@ -905,6 +905,32 @@ export interface Database {
           updated_at?: string;
         };
       };
+      project_dependencies: {
+        Row: {
+          id: string;
+          workspace_id: string;
+          blocker_project_id: string;
+          blocked_project_id: string;
+          created_by: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          workspace_id: string;
+          blocker_project_id: string;
+          blocked_project_id: string;
+          created_by?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          workspace_id?: string;
+          blocker_project_id?: string;
+          blocked_project_id?: string;
+          created_by?: string | null;
+          created_at?: string;
+        };
+      };
       initiatives: {
         Row: {
           id: string;

@@ -1,9 +1,20 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { normalizeProject } from "@/lib/planning";
+import { normalizeProject, projectDependencyCreatesCycle } from "@/lib/planning";
 import { usingDemoData, type createClient } from "@/lib/supabase/client";
-import type { DocumentInfo, Initiative, InitiativeItem, InitiativeProject, PlanningDocument, PlanningSubscription, Milestone, Project, ProjectContributor } from "@/lib/types";
+import type {
+  DocumentInfo,
+  Initiative,
+  InitiativeItem,
+  InitiativeProject,
+  Milestone,
+  PlanningDocument,
+  PlanningSubscription,
+  Project,
+  ProjectContributor,
+  ProjectDependency,
+} from "@/lib/types";
 import { toast } from "./toaster";
 
 /** Projects, documents and initiatives (migration 0022), kept beside the issues in TrackerProvider. */
@@ -43,6 +54,7 @@ export interface PlanningInit {
   initialMilestones: Milestone[];
   initialProjects: Project[];
   initialProjectContributors: ProjectContributor[];
+  initialProjectDependencies: ProjectDependency[];
   initialInitiatives: Initiative[];
   initialInitiativeProjects: InitiativeProject[];
   initialInitiativeItems: InitiativeItem[];
@@ -56,6 +68,8 @@ export interface PlanningData {
   projectById: Map<string, Project>;
   /** Added by hand; projectContributors() adds the people assigned to the project's issues. */
   projectContributors: ProjectContributor[];
+  /** Project dependencies: blocker_project_id must complete before blocked_project_id. */
+  projectDependencies: ProjectDependency[];
   initiatives: Initiative[];
   initiativeById: Map<string, Initiative>;
   initiativeProjects: InitiativeProject[];
@@ -76,6 +90,9 @@ export interface PlanningActions {
   deleteProject: (id: string) => Promise<boolean>;
   /** Adds people to a project by hand, or takes them off again. */
   setProjectContributors: (projectId: string, userIds: string[], added: boolean) => Promise<boolean>;
+  /** Marks `blockerProjectId` as required to complete before `blockedProjectId`. */
+  addProjectDependency: (blockerProjectId: string, blockedProjectId: string) => Promise<boolean>;
+  removeProjectDependency: (dependencyId: string) => Promise<boolean>;
   /** Subscribes the current user to a page, or unsubscribes them. */
   setPageSubscribed: (kind: PageKind, id: string, subscribed: boolean) => Promise<boolean>;
   createInitiative: (draft: InitiativeDraft) => Promise<Initiative | null>;
@@ -91,9 +108,9 @@ export interface PlanningActions {
   saveDocument: (id: string, content: string, version: number) => Promise<"saved" | "conflict" | "error">;
 }
 
-export function planningError(title: string, message: string | undefined) {
+export function planningError(title: string, message: string | undefined, migration = MIGRATION) {
   const missing = !!message && /(does not exist|could not find the|schema cache)/i.test(message);
-  toast.error(title, missing ? `Run supabase migration ${MIGRATION}, then try again.` : message);
+  toast.error(title, missing ? `Run supabase migration ${migration}, then try again.` : message);
 }
 
 function withRow<T extends { id: string }>(rows: T[], row: T) {
@@ -120,6 +137,7 @@ export function usePlanning({
   const [milestones, setMilestones] = useState(init.initialMilestones);
   const [projects, setProjects] = useState(() => init.initialProjects.map(normalizeProject));
   const [contributors, setContributors] = useState(init.initialProjectContributors);
+  const [projectDependencies, setProjectDependencies] = useState(init.initialProjectDependencies);
   const [initiatives, setInitiatives] = useState(init.initialInitiatives);
   const [initiativeProjects, setInitiativeProjects] = useState(init.initialInitiativeProjects);
   const [initiativeItems, setInitiativeItems] = useState(init.initialInitiativeItems);
@@ -186,6 +204,11 @@ export function usePlanning({
     void ensureProfiles((data as ProjectContributor[]).map((c) => c.user_id));
   }, [supabase, workspaceId, ensureProfiles]);
 
+  const refetchProjectDependencies = useCallback(async () => {
+    const { data, error } = await supabase.from("project_dependencies").select("*").eq("workspace_id", workspaceId);
+    if (!error && data) setProjectDependencies(data as ProjectDependency[]);
+  }, [supabase, workspaceId]);
+
   const refetchInitiatives = useCallback(async () => {
     const { data, error } = await supabase.from("initiatives").select("*").eq("workspace_id", workspaceId);
     if (error || !data) return;
@@ -221,12 +244,36 @@ export function usePlanning({
     if (usingDemoData()) void Promise.resolve().then(() => {
       void refetchProjects();
       void refetchContributors();
+      void refetchProjectDependencies();
       void refetchInitiatives();
       void refetchLinks();
       void refetchDocuments();
       void refetchSubscriptions();
     });
-  }, [refetchProjects, refetchContributors, refetchInitiatives, refetchLinks, refetchDocuments, refetchSubscriptions]);
+  }, [
+    refetchProjects,
+    refetchContributors,
+    refetchProjectDependencies,
+    refetchInitiatives,
+    refetchLinks,
+    refetchDocuments,
+    refetchSubscriptions,
+  ]);
+
+  // On its own too: a channel with a table the database doesn't have delivers nothing.
+  useEffect(() => {
+    const channel = supabase
+      .channel(`tracker-project-dependencies-${workspaceId}`)
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "project_dependencies", filter: `workspace_id=eq.${workspaceId}` },
+        () => refetchProjectDependencies()
+      )
+      .subscribe();
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [supabase, workspaceId, refetchProjectDependencies]);
 
   // On its own too: a channel with a table the database doesn't have delivers nothing.
   useEffect(() => {
@@ -324,6 +371,7 @@ export function usePlanning({
       setMilestones((rows) => rows.filter((row) => row.project_id !== id));
       setProjects((rows) => rows.filter((p) => p.id !== id));
       setContributors((rows) => rows.filter((c) => c.project_id !== id));
+      setProjectDependencies((rows) => rows.filter((d) => d.blocker_project_id !== id && d.blocked_project_id !== id));
       setInitiativeProjects((rows) => rows.filter((l) => l.project_id !== id));
       setDocuments((rows) => rows.map((d) => (d.project_id === id ? { ...d, project_id: null } : d)));
       onProjectDeleted(id);
@@ -351,6 +399,61 @@ export function usePlanning({
       return true;
     },
     [supabase, workspaceId, refetchContributors]
+  );
+
+  const addProjectDependency = useCallback(
+    async (blockerProjectId: string, blockedProjectId: string) => {
+      if (blockerProjectId === blockedProjectId) {
+        toast.error("A project can't depend on itself");
+        return false;
+      }
+      if (
+        projectDependencies.some(
+          (dep) => dep.blocker_project_id === blockerProjectId && dep.blocked_project_id === blockedProjectId
+        )
+      ) {
+        return true;
+      }
+      if (projectDependencyCreatesCycle(projectDependencies, blockerProjectId, blockedProjectId)) {
+        toast.error("Couldn't add dependency", "This would create a circular dependency between projects.");
+        return false;
+      }
+      const { data, error } = await supabase
+        .from("project_dependencies")
+        .insert({
+          workspace_id: workspaceId,
+          blocker_project_id: blockerProjectId,
+          blocked_project_id: blockedProjectId,
+          created_by: currentUserId,
+        })
+        .select()
+        .single();
+      if (error || !data) {
+        if (error && /duplicate key/i.test(error.message)) {
+          await refetchProjectDependencies();
+          return true;
+        }
+        planningError("Couldn't add dependency", error?.message, "0033_project_dependencies.sql");
+        return false;
+      }
+      setProjectDependencies((rows) => withRow(rows, data as ProjectDependency));
+      return true;
+    },
+    [supabase, workspaceId, currentUserId, projectDependencies, refetchProjectDependencies]
+  );
+
+  const removeProjectDependency = useCallback(
+    async (dependencyId: string) => {
+      setProjectDependencies((rows) => rows.filter((row) => row.id !== dependencyId));
+      const { error } = await supabase.from("project_dependencies").delete().eq("id", dependencyId);
+      if (error) {
+        planningError("Couldn't remove dependency", error.message, "0033_project_dependencies.sql");
+        await refetchProjectDependencies();
+        return false;
+      }
+      return true;
+    },
+    [supabase, refetchProjectDependencies]
   );
 
   const setPageSubscribed = useCallback(
@@ -570,11 +673,12 @@ export function usePlanning({
       initiativeProjects,
       initiativeItems,
       projectContributors: contributors,
+      projectDependencies,
       documents,
       documentById: new Map(documents.map((d) => [d.id, d])),
       planningSubscriptions: subscriptions,
     }),
-    [projects, milestones, contributors, initiatives, initiativeProjects, initiativeItems, documents, subscriptions]
+    [projects, milestones, contributors, projectDependencies, initiatives, initiativeProjects, initiativeItems, documents, subscriptions]
   );
 
   const planningActions = useMemo<PlanningActions>(
@@ -585,6 +689,8 @@ export function usePlanning({
       updateProject,
       deleteProject,
       setProjectContributors,
+      addProjectDependency,
+      removeProjectDependency,
       setPageSubscribed,
       createInitiative,
       updateInitiative,
@@ -604,6 +710,8 @@ export function usePlanning({
       updateProject,
       deleteProject,
       setProjectContributors,
+      addProjectDependency,
+      removeProjectDependency,
       setPageSubscribed,
       createInitiative,
       updateInitiative,

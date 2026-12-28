@@ -6,11 +6,24 @@ import {
   normalizeProject,
   progressOf,
   projectContributors,
+  projectDependenciesOf,
+  projectDependencyCreatesCycle,
   sortInitiatives,
   sortProjects,
+  type ProjectDependencySummary,
 } from "@/lib/planning";
 import { isDoneStatus } from "@/lib/tracker";
-import type { DocumentInfo, Initiative, InitiativeItem, InitiativeProject, Item, PlanningDocument, Project, ProjectContributor } from "@/lib/types";
+import type {
+  DocumentInfo,
+  Initiative,
+  InitiativeItem,
+  InitiativeProject,
+  Item,
+  PlanningDocument,
+  Project,
+  ProjectContributor,
+  ProjectDependency,
+} from "@/lib/types";
 import {
   PROJECT_ARG,
   TEMPLATE_ARG,
@@ -72,6 +85,26 @@ function workspaceIssues(ctx: ToolContext, ws: Workspace) {
     (from, to) => ctx.supabase.from("items").select(ISSUE_COLUMNS).eq("workspace_id", ws.id).order("item_number").range(from, to),
     "Couldn't load issues"
   );
+}
+
+async function loadProjectDependencies(ctx: ToolContext, ws: Workspace, strict = false) {
+  const { data, error } = await ctx.supabase.from("project_dependencies").select("*").eq("workspace_id", ws.id);
+  if (error) {
+    if (!strict && /(does not exist|could not find the|schema cache)/i.test(error.message)) return [];
+    throw new ToolError(`Couldn't load project dependencies: ${error.message}`);
+  }
+  return (data ?? []) as ProjectDependency[];
+}
+
+function groupIssuesByProject(issues: IssueRow[]) {
+  const map = new Map<string, IssueRow[]>();
+  for (const issue of issues) {
+    if (!issue.project_id) continue;
+    const list = map.get(issue.project_id);
+    if (list) list.push(issue);
+    else map.set(issue.project_id, [issue]);
+  }
+  return map;
 }
 
 async function initiativeLinks(ctx: ToolContext, ws: Workspace) {
@@ -229,12 +262,21 @@ async function insertRow<T>(ctx: ToolContext, kind: Kind, row: Record<string, un
   return data as T;
 }
 
-function summarizeProject(ctx: ToolContext, ws: Workspace, project: Project, issues: IssueRow[]) {
+function summarizeProject(
+  ctx: ToolContext,
+  ws: Workspace,
+  project: Project,
+  issues: IssueRow[],
+  dependencies?: ProjectDependencySummary
+) {
   return compact({
     id: project.id,
     name: project.name,
     summary: project.summary,
     status: project.status,
+    blocked: dependencies?.isBlocked || undefined,
+    blocked_by: dependencies?.blockedBy.length ? dependencies.blockedBy.map((entry) => entry.project.name) : undefined,
+    blocking: dependencies?.blocking.length ? dependencies.blocking.map((entry) => entry.project.name) : undefined,
     lead: personLabel(ws, project.lead_id),
     start_date: project.start_date,
     target_date: project.target_date,
@@ -294,24 +336,42 @@ async function documentsIn(ctx: ToolContext, column: "project_id" | "initiative_
 }
 
 async function describeProject(ctx: ToolContext, ws: Workspace, project: Project) {
-  const [issues, documents, links, initiatives, added] = await Promise.all([
-    allRows<IssueRow>(
-      (from, to) => ctx.supabase.from("items").select(ISSUE_COLUMNS).eq("project_id", project.id).order("item_number").range(from, to),
-      "Couldn't load issues"
-    ),
+  const [allIssues, allProjects, dependencies, documents, links, initiatives, added] = await Promise.all([
+    workspaceIssues(ctx, ws),
+    ctx.supabase.from("projects").select("*").eq("workspace_id", ws.id),
+    loadProjectDependencies(ctx, ws),
     documentsIn(ctx, "project_id", project.id),
     ctx.supabase.from("initiative_projects").select("*").eq("project_id", project.id),
     loadInitiatives(ctx, ws),
     ctx.supabase.from("project_contributors").select("*").eq("project_id", project.id),
   ]);
+  const issuesByProject = groupIssuesByProject(allIssues);
+  const issues = issuesByProject.get(project.id) ?? [];
+  const projects = (check(allProjects, "Couldn't load projects") as Project[]).map(normalizeProject);
+  const depSummary = projectDependenciesOf(project.id, projects, dependencies, issuesByProject);
   const contributors = projectContributors(
     project.id,
     issues,
     check(added, "Couldn't load contributors") as ProjectContributor[]
   );
   const linked = new Set((check(links, "Couldn't load initiatives") as InitiativeProject[]).map((link) => link.initiative_id));
+  const formatDep = (entry: ProjectDependencySummary["blockedBy"][number]) =>
+    compact({
+      id: entry.project.id,
+      name: entry.project.name,
+      status: entry.project.status,
+      start_date: entry.project.start_date,
+      target_date: entry.project.target_date,
+      progress: { done: entry.progress.done, total: entry.progress.total },
+      complete: entry.complete,
+      date_conflict: entry.dateConflict,
+      url: linkTo(ctx, ws, "project", entry.project.id),
+    });
   return compact({
     ...summarizeProject(ctx, ws, project, issues),
+    blocked: depSummary.blockedBy.length > 0 ? depSummary.isBlocked : undefined,
+    blocked_by: depSummary.blockedBy.length > 0 ? depSummary.blockedBy.map(formatDep) : undefined,
+    blocking: depSummary.blocking.length > 0 ? depSummary.blocking.map(formatDep) : undefined,
     workspace: ws.name,
     created_by: personLabel(ws, project.created_by),
     created_at: project.created_at,
@@ -427,6 +487,66 @@ async function saveContributors(ctx: ToolContext, ws: Workspace, projectId: stri
   if (error) throw new ToolError(`Couldn't add contributors: ${error.message}`);
 }
 
+interface DependencyChanges {
+  add: string[];
+  remove: string[];
+}
+
+function readBlockedByChanges(ws: Workspace, args: Args): DependencyChanges {
+  const projects = (key: string) => Array.from(new Set(readList(args, key).map((ref) => findProject(ws, ref).id)));
+  const changes = { add: projects("add_blocked_by"), remove: projects("remove_blocked_by") };
+  if (changes.add.some((id) => changes.remove.includes(id))) {
+    throw new ToolError("A project is both added and removed in blocked_by");
+  }
+  return changes;
+}
+
+async function saveBlockedByChanges(ctx: ToolContext, ws: Workspace, projectId: string, { add, remove }: DependencyChanges) {
+  if (!add.length && !remove.length) return;
+  const current = await loadProjectDependencies(ctx, ws, true);
+  const remaining = current.filter(
+    (dep) => !(dep.blocked_project_id === projectId && remove.includes(dep.blocker_project_id))
+  );
+  const simulated = [...remaining];
+  for (const blockerId of add) {
+    if (blockerId === projectId) throw new ToolError("A project can't depend on itself");
+    if (simulated.some((dep) => dep.blocker_project_id === blockerId && dep.blocked_project_id === projectId)) continue;
+    if (projectDependencyCreatesCycle(simulated, blockerId, projectId)) {
+      throw new ToolError("This dependency would create a circular dependency between projects");
+    }
+    simulated.push({
+      id: "",
+      workspace_id: ws.id,
+      blocker_project_id: blockerId,
+      blocked_project_id: projectId,
+      created_by: ctx.userId,
+      created_at: "",
+    });
+  }
+  if (remove.length > 0) {
+    const { error } = await ctx.supabase
+      .from("project_dependencies")
+      .delete()
+      .eq("blocked_project_id", projectId)
+      .in("blocker_project_id", remove);
+    if (error) throw new ToolError(`Couldn't remove project dependencies: ${error.message}`);
+  }
+  const existingBlockers = new Set(
+    remaining.filter((dep) => dep.blocked_project_id === projectId).map((dep) => dep.blocker_project_id)
+  );
+  const rows = add
+    .filter((blockerId) => !existingBlockers.has(blockerId))
+    .map((blocker_project_id) => ({
+      workspace_id: ws.id,
+      blocker_project_id,
+      blocked_project_id: projectId,
+      created_by: ctx.userId,
+    }));
+  if (rows.length === 0) return;
+  const { error } = await ctx.supabase.from("project_dependencies").insert(rows);
+  if (error) throw new ToolError(`Couldn't add project dependencies: ${error.message}`);
+}
+
 interface LinkChanges {
   addProjects: string[];
   removeProjects: string[];
@@ -499,8 +619,9 @@ const PROJECT_FIELDS = {
   status: PROJECT_STATUS_ARG,
   lead: PERSON_ARG,
   start_date: DATE_ARG,
-  target_date: DATE_ARG,
+  target_date: { type: "string", description: 'Target (due) date as YYYY-MM-DD, or "none"' },
   add_contributors: list('Members to add: "me", emails or names. People assigned to the project\'s issues are contributors already.'),
+  add_blocked_by: list("Prerequisite projects that must complete before this one, by name, id or link"),
 };
 const INITIATIVE_FIELDS = {
   summary: SUMMARY_ARG,
@@ -525,11 +646,14 @@ export const PLANNING_TOOLS: Tool[] = [
       const ws = await workspaceFor(ctx, args);
       const status = readStatus(args, PROJECT_STATUSES);
       const wanted = readState(args, status);
-      const [rows, issues] = await Promise.all([
+      const [rows, issues, dependencies] = await Promise.all([
         ctx.supabase.from("projects").select("*").eq("workspace_id", ws.id),
         workspaceIssues(ctx, ws),
+        loadProjectDependencies(ctx, ws),
       ]);
-      const projects = (check(rows, "Couldn't load projects") as Project[]).map(normalizeProject).filter(
+      const allProjects = (check(rows, "Couldn't load projects") as Project[]).map(normalizeProject);
+      const issuesByProject = groupIssuesByProject(issues);
+      const projects = allProjects.filter(
         (project) => (!status || project.status === status) && wanted(isClosedProject(project.status))
       );
       return {
@@ -539,7 +663,8 @@ export const PLANNING_TOOLS: Tool[] = [
             ctx,
             ws,
             project,
-            issues.filter((issue) => issue.project_id === project.id)
+            issuesByProject.get(project.id) ?? [],
+            projectDependenciesOf(project.id, allProjects, dependencies, issuesByProject)
           )
         ),
       };
@@ -548,7 +673,8 @@ export const PLANNING_TOOLS: Tool[] = [
   {
     name: "get_project",
     title: "Get project",
-    description: "One project in full: its Markdown overview, progress, contributors, documents, issues and the initiatives it belongs to.",
+    description:
+      "One project in full: its Markdown overview, progress, dependencies (blocked_by and blocking), contributors, documents, issues and the initiatives it belongs to.",
     inputSchema: { type: "object", properties: { project: PROJECT_ARG, workspace: WORKSPACE_ARG }, required: ["project"] },
     readOnly: true,
     run: async (ctx, args) => {
@@ -584,8 +710,10 @@ export const PLANNING_TOOLS: Tool[] = [
       }
       const row = { ...fields, name, workspace_id: ws.id, created_by: ctx.userId };
       const contributors = readContributors(ctx, ws, args);
+      const blockedBy = readBlockedByChanges(ws, args);
       const project = await insertRow<Project>(ctx, "project", row);
       await saveContributors(ctx, ws, project.id, contributors);
+      await saveBlockedByChanges(ctx, ws, project.id, blockedBy);
       if (preset && preset.documents.length > 0) {
         const rows = preset.documents.map((doc) => ({
           workspace_id: ws.id,
@@ -609,7 +737,7 @@ export const PLANNING_TOOLS: Tool[] = [
     title: "Update project",
     description:
       "Changes a project. Only the fields you pass change. `description` replaces the whole overview, so read it with " +
-      "get_project first when editing.",
+      "get_project first when editing. Projects can still change status or dates even while blocked.",
     inputSchema: {
       type: "object",
       properties: {
@@ -618,6 +746,7 @@ export const PLANNING_TOOLS: Tool[] = [
         name: { type: "string" },
         ...PROJECT_FIELDS,
         remove_contributors: list("Members who were added by hand. Anyone still assigned to the project's issues stays a contributor."),
+        remove_blocked_by: list("Prerequisite projects to unlink from this project, by name, id or link"),
       },
       required: ["project"],
     },
@@ -626,13 +755,92 @@ export const PLANNING_TOOLS: Tool[] = [
       const { ws, row } = await findRow<Project>(ctx, args, "project");
       const patch = readProjectFields(ctx, ws, args);
       const contributors = readContributors(ctx, ws, args);
+      const blockedBy = readBlockedByChanges(ws, args);
       const changed = Object.keys(patch).length > 0;
-      if (!changed && !contributors.add.length && !contributors.remove.length) {
+      if (
+        !changed &&
+        !contributors.add.length &&
+        !contributors.remove.length &&
+        !blockedBy.add.length &&
+        !blockedBy.remove.length
+      ) {
         throw new ToolError("Nothing to change: pass at least one field");
       }
       const project = changed ? await patchRow<Project>(ctx, "project", row.id, patch) : row;
       await saveContributors(ctx, ws, project.id, contributors);
+      await saveBlockedByChanges(ctx, ws, project.id, blockedBy);
       return describeProject(ctx, ws, project);
+    },
+  },
+  {
+    name: "link_projects",
+    title: "Link projects",
+    description:
+      "Adds a dependency between two projects in the same workspace: `project` either `blocks` or is `blocked_by` `other`. " +
+      "Rejects circular dependencies. Blocked projects remain free to update status, dates and issues.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        project: PROJECT_ARG,
+        relation: { type: "string", enum: ["blocks", "blocked_by"] },
+        other: { type: "string", description: "Other project name, id or link" },
+        workspace: WORKSPACE_ARG,
+      },
+      required: ["project", "relation", "other"],
+    },
+    readOnly: false,
+    run: async (ctx, args) => {
+      const relation = requiredText(args, "relation");
+      if (relation !== "blocks" && relation !== "blocked_by") {
+        throw new ToolError('"relation" must be "blocks" or "blocked_by"');
+      }
+      const { ws, row: project } = await findRow<Project>(ctx, args, "project");
+      const { row: other } = await findRow<Project>(ctx, { project: requiredText(args, "other"), workspace: ws.id }, "project");
+      if (other.workspace_id !== ws.id) throw new ToolError(`That project isn't in the workspace ${ws.name}`);
+      if (other.id === project.id) throw new ToolError("A project can't depend on itself");
+
+      const blockerId = relation === "blocks" ? project.id : other.id;
+      const blockedId = relation === "blocks" ? other.id : project.id;
+      const existing = await loadProjectDependencies(ctx, ws, true);
+      if (!existing.some((dep) => dep.blocker_project_id === blockerId && dep.blocked_project_id === blockedId)) {
+        if (projectDependencyCreatesCycle(existing, blockerId, blockedId)) {
+          throw new ToolError("This dependency would create a circular dependency between projects");
+        }
+        const { error } = await ctx.supabase.from("project_dependencies").insert({
+          workspace_id: ws.id,
+          blocker_project_id: blockerId,
+          blocked_project_id: blockedId,
+          created_by: ctx.userId,
+        });
+        if (error) throw new ToolError(`Couldn't link the projects: ${error.message}`);
+      }
+      return describeProject(ctx, ws, project);
+    },
+  },
+  {
+    name: "unlink_projects",
+    title: "Unlink projects",
+    description: "Removes any dependency between two projects.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        project: PROJECT_ARG,
+        other: { type: "string", description: "Other project name, id or link" },
+        workspace: WORKSPACE_ARG,
+      },
+      required: ["project", "other"],
+    },
+    readOnly: false,
+    run: async (ctx, args) => {
+      const { ws, row: project } = await findRow<Project>(ctx, args, "project");
+      const { row: other } = await findRow<Project>(ctx, { project: requiredText(args, "other"), workspace: ws.id }, "project");
+      if (other.workspace_id !== ws.id) throw new ToolError(`That project isn't in the workspace ${ws.name}`);
+      const between =
+        `and(blocker_project_id.eq.${project.id},blocked_project_id.eq.${other.id}),` +
+        `and(blocker_project_id.eq.${other.id},blocked_project_id.eq.${project.id})`;
+      const { data, error } = await ctx.supabase.from("project_dependencies").delete().or(between).select();
+      if (error) throw new ToolError(`Couldn't unlink the projects: ${error.message}`);
+      return { removed: (data ?? []).length, project: await describeProject(ctx, ws, project) };
     },
   },
   {

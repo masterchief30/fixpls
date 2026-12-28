@@ -27,6 +27,8 @@ Usage
   fixpls project <name>                           A project with its overview, documents and issues
   fixpls create-project <name>                    Create a project
   fixpls update-project <name>                    Change a project
+  fixpls link-projects <project> <rel> <other>    rel: blocks, blocked_by
+  fixpls unlink-projects <project> <other>        Remove the dependency between two projects
   fixpls docs [text]                              List or search documents
   fixpls doc <title>                              A document's text
   fixpls create-doc <title>                       Write a document
@@ -81,6 +83,8 @@ Planning options
       --lead <who>           A project's lead
       --add-contributor <who>, --remove-contributor <who>
                              Contributors of a project, besides the people assigned to its issues; repeat for several
+      --add-blocked-by <name>, --remove-blocked-by <name>
+                             Prerequisite projects that must complete before this one; repeat for several
       --owner <who>          An initiative's owner
       --start <date>         A project's start date
       --target <date>        Target date of a project or initiative
@@ -253,7 +257,12 @@ function printPlans(rows, none) {
   const widths = [Math.max(...rows.map((row) => row.status.length)), Math.max(...rows.map((row) => progressText(row.progress).length))];
   for (const row of rows) {
     const person = row.lead ?? row.owner;
-    const extras = [person && `@${name(person)}`, row.target_date && `target ${row.target_date}`].filter(Boolean);
+    const extras = [
+      row.blocked && "blocked",
+      person && `@${name(person)}`,
+      row.start_date && `start ${row.start_date}`,
+      row.target_date && `target ${row.target_date}`,
+    ].filter(Boolean);
     const cells = [pad(row.status, widths[0]), pad(progressText(row.progress), widths[1]), row.name];
     console.log([...cells, ...(extras.length ? [`(${extras.join(", ")})`] : [])].join("  "));
   }
@@ -264,7 +273,7 @@ function printPlan(plan) {
   console.log(plan.name);
   if (plan.summary) console.log(plan.summary);
   const line = (label, value) => value && console.log(`${pad(label, 14)}${value}`);
-  line("Status", plan.status);
+  line("Status", plan.status + (plan.blocked ? " (blocked)" : ""));
   line("Progress", `${progressText(plan.progress)} issues done`);
   line("Lead", plan.lead);
   line("Contributors", plan.contributors?.map((person) => name(person.member)).join(", "));
@@ -274,6 +283,20 @@ function printPlan(plan) {
   line("Initiatives", plan.initiatives?.join(", "));
   line("Link", plan.url);
   if (plan.description) console.log(`\n${plan.description}`);
+  if (plan.blocked_by?.length) {
+    console.log("\nBlocked by");
+    for (const dep of plan.blocked_by) {
+      const state = dep.complete ? "complete" : progressText(dep.progress);
+      console.log(`  ${dep.status}  ${state}  ${dep.name}${dep.target_date ? `  (target ${dep.target_date})` : ""}`);
+    }
+  }
+  if (plan.blocking?.length) {
+    console.log("\nBlocking");
+    for (const dep of plan.blocking) {
+      const state = dep.complete ? "complete" : progressText(dep.progress);
+      console.log(`  ${dep.status}  ${state}  ${dep.name}${dep.start_date ? `  (start ${dep.start_date})` : ""}`);
+    }
+  }
   if (plan.documents?.length) {
     console.log("\nDocuments");
     for (const doc of plan.documents) console.log(`  ${doc.title}`);
@@ -498,6 +521,8 @@ function planFields(options) {
     lead: options.lead,
     add_contributors: options["add-contributor"],
     remove_contributors: options["remove-contributor"],
+    add_blocked_by: options["add-blocked-by"],
+    remove_blocked_by: options["remove-blocked-by"],
     owner: options.owner,
     start_date: options.start,
     target_date: options.target,
@@ -529,6 +554,8 @@ async function main() {
         lead: { type: "string" },
         "add-contributor": { type: "string", multiple: true },
         "remove-contributor": { type: "string", multiple: true },
+        "add-blocked-by": { type: "string", multiple: true },
+        "remove-blocked-by": { type: "string", multiple: true },
         owner: { type: "string" },
         start: { type: "string" },
         target: { type: "string" },
@@ -662,6 +689,25 @@ async function main() {
       const args = { ...workspace, ...planFields(options), [kind]: need(rest.length ? rest.join(" ") : undefined, "a name") };
       if (options.title) args.name = options.title;
       return out(await call(creds, `update_${kind}`, args), printPlan);
+    }
+    case "link-projects": {
+      const args = {
+        ...workspace,
+        project: need(rest[0], "a project"),
+        relation: need(rest[1], "blocks or blocked_by"),
+        other: need(rest[2], "the other project"),
+      };
+      return out(await call(creds, "link_projects", args), printPlan);
+    }
+    case "unlink-projects": {
+      const args = {
+        ...workspace,
+        project: need(rest[0], "a project"),
+        other: need(rest[1], "the other project"),
+      };
+      return out(await call(creds, "unlink_projects", args), (r) =>
+        console.log(`Removed ${r.removed} dependenc${r.removed === 1 ? "y" : "ies"}`)
+      );
     }
     case "docs": {
       const args = { ...workspace, ...given({ project: options.project, initiative: options.initiative }) };

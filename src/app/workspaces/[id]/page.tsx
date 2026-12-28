@@ -24,6 +24,7 @@ import {
   PlanningSubscription,
   Project,
   ProjectContributor,
+  ProjectDependency,
   ProjectTemplate,
   Milestone,
   GithubIssue,
@@ -127,6 +128,7 @@ export default async function WorkspacePage({ params }: PageProps) {
     { data: projects },
     { data: milestones },
     { data: projectContributors },
+    { data: projectDependencies },
     { data: initiatives },
     { data: initiativeProjects },
     { data: initiativeItems },
@@ -171,6 +173,8 @@ export default async function WorkspacePage({ params }: PageProps) {
     supabase.from("projects").select("*").eq("workspace_id", id),
     supabase.from("milestones").select("*").eq("workspace_id", id),
     supabase.from("project_contributors").select("*").eq("workspace_id", id),
+    // Migration 0033; empty until it runs.
+    supabase.from("project_dependencies").select("*").eq("workspace_id", id),
     supabase.from("initiatives").select("*").eq("workspace_id", id),
     supabase.from("initiative_projects").select("*").eq("workspace_id", id),
     supabase.from("initiative_items").select("*").eq("workspace_id", id),
@@ -241,6 +245,7 @@ export default async function WorkspacePage({ params }: PageProps) {
       initialProjects={safeProjects}
       initialMilestones={(milestones ?? []) as unknown as Milestone[]}
       initialProjectContributors={(projectContributors ?? []) as unknown as ProjectContributor[]}
+      initialProjectDependencies={(projectDependencies ?? []) as unknown as ProjectDependency[]}
       initialInitiatives={safeInitiatives}
       initialInitiativeProjects={(initiativeProjects ?? []) as unknown as InitiativeProject[]}
       initialInitiativeItems={(initiativeItems ?? []) as unknown as InitiativeItem[]}

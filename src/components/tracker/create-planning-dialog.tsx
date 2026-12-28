@@ -2,9 +2,9 @@
 
 import { useEffect, useState } from "react";
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
-import { UsersRound, X } from "lucide-react";
+import { OctagonAlert, UsersRound, X } from "lucide-react";
 import { NONE } from "@/lib/tracker";
-import { initiativeStatusLabel, projectStatusLabel } from "@/lib/planning";
+import { initiativeStatusLabel, projectStatusLabel, sortProjects } from "@/lib/planning";
 import type { InitiativeStatus, ProjectStatus } from "@/lib/types";
 import type { TemplateDocumentDraft } from "./tracker-provider";
 import { Chip } from "./create-issue-dialog";
@@ -56,8 +56,14 @@ function PlanningForm({
   onCreated: (kind: PlanningDraft["kind"], id: string) => void;
 }) {
   const data = useTracker();
-  const { createProject, createInitiative, setInitiativeProject, setProjectContributors, loadProjectTemplateDocuments } =
-    useTrackerActions();
+  const {
+    createProject,
+    createInitiative,
+    setInitiativeProject,
+    setProjectContributors,
+    addProjectDependency,
+    loadProjectTemplateDocuments,
+  } = useTrackerActions();
   const { openPicker, pickStatus, pickPerson, pickDate } = usePlanningPickers();
   const isProject = draft.kind === "project";
   const template =
@@ -70,6 +76,7 @@ function PlanningForm({
   const [initiativeStatus, setInitiativeStatus] = useState<InitiativeStatus>("planned");
   const [person, setPerson] = useState<string | null>(data.currentUser.id);
   const [contributors, setContributors] = useState<string[]>([]);
+  const [blockedBy, setBlockedBy] = useState<string[]>([]);
   const [start, setStart] = useState<string | null>(null);
   const [target, setTarget] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -98,6 +105,21 @@ function PlanningForm({
       onSelect: (id) => setContributors((ids) => (ids.includes(id) ? ids.filter((other) => other !== id) : [...ids, id])),
     });
 
+  const pickBlockedBy = (anchor: HTMLElement) =>
+    openPicker({
+      anchor,
+      placeholder: "Must complete before this project…",
+      multiple: true,
+      width: 320,
+      selected: blockedBy,
+      options: sortProjects(data.projects).map((p) => ({
+        value: p.id,
+        label: p.name,
+        icon: <ProjectStatusIcon status={p.status} />,
+      })),
+      onSelect: (id) => setBlockedBy((ids) => (ids.includes(id) ? ids.filter((other) => other !== id) : [...ids, id])),
+    });
+
   const submit = async () => {
     if (!name.trim() || saving) return;
     setSaving(true);
@@ -116,7 +138,12 @@ function PlanningForm({
           docs
         )
       : await createInitiative({ ...shared, status: initiativeStatus, owner_id: person });
-    if (created && isProject) await setProjectContributors(created.id, contributors, true);
+    if (created && isProject) {
+      await setProjectContributors(created.id, contributors, true);
+      for (const blockerId of blockedBy) {
+        await addProjectDependency(blockerId, created.id);
+      }
+    }
     if (created && initiative) await setInitiativeProject(initiative.id, created.id, true);
     setSaving(false);
     if (!created) return;
@@ -205,6 +232,16 @@ function PlanningForm({
                 {contributors.length ? `${contributors.length} contributors` : "Contributors"}
               </>
             )}
+          </Chip>
+        )}
+        {isProject && data.projects.length > 0 && (
+          <Chip onClick={pickBlockedBy}>
+            <OctagonAlert className={blockedBy.length ? "size-3.5 text-[#eb5757]" : "size-3.5 text-fg-muted"} />
+            {blockedBy.length === 1
+              ? `After ${data.projectById.get(blockedBy[0])?.name ?? "1 project"}`
+              : blockedBy.length > 1
+                ? `Blocked by ${blockedBy.length}`
+                : "Blocked by"}
           </Chip>
         )}
         {isProject && (

@@ -2,11 +2,17 @@
 
 import { useState } from "react";
 import { Popover } from "@base-ui/react/popover";
-import { CalendarDays, CalendarX2, ChevronLeft, ListFilter, X } from "lucide-react";
+import { CalendarDays, CalendarX2, ChevronLeft, ListFilter, OctagonAlert, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { NONE, daysUntil } from "@/lib/tracker";
 import type { Item, Project } from "@/lib/types";
-import { PROJECT_STATUSES, isClosedProject, projectContributors, sortInitiatives } from "@/lib/planning";
+import {
+  PROJECT_STATUSES,
+  isClosedProject,
+  projectContributors,
+  projectDependenciesOf,
+  sortInitiatives,
+} from "@/lib/planning";
 import { PickerPanel, type PickerOption } from "./picker";
 import { InitiativeIcon, InitiativeStatusIcon, ProjectStatusIcon } from "./planning-icons";
 import { propertyOptions } from "./properties";
@@ -14,9 +20,11 @@ import { useTracker, type TrackerData } from "./tracker-provider";
 import { headerButtonClass } from "./view-header";
 
 export type ProjectTargetFilter = "overdue" | "today" | "week" | "any" | typeof NONE;
+export type ProjectDependencyFilter = "blocked" | "blocking" | "unblocked";
 
 export interface ProjectFilters {
   health: string[];
+  dependency: ProjectDependencyFilter[];
   lead: string[];
   contributor: string[];
   initiative: string[];
@@ -25,6 +33,7 @@ export interface ProjectFilters {
 
 export const EMPTY_PROJECT_FILTERS: ProjectFilters = {
   health: [],
+  dependency: [],
   lead: [],
   contributor: [],
   initiative: [],
@@ -45,6 +54,12 @@ const TARGET_FILTERS: { value: ProjectTargetFilter; label: string }[] = [
   { value: NONE, label: "No target date" },
 ];
 
+const DEPENDENCY_FILTERS: { value: ProjectDependencyFilter; label: string; tone: string }[] = [
+  { value: "blocked", label: "Blocked", tone: "text-[#eb5757]" },
+  { value: "blocking", label: "Blocking other projects", tone: "text-[#f2994a]" },
+  { value: "unblocked", label: "Not blocked", tone: "text-fg-muted" },
+];
+
 const FILTER_KINDS: {
   key: FilterKey;
   label: string;
@@ -60,6 +75,17 @@ const FILTER_KINDS: {
         value: status.value,
         label: status.label,
         icon: <ProjectStatusIcon status={status.value} />,
+      })),
+  },
+  {
+    key: "dependency",
+    label: "Dependency",
+    plural: "dependencies",
+    options: () =>
+      DEPENDENCY_FILTERS.map((filter) => ({
+        value: filter.value,
+        label: filter.label,
+        icon: <OctagonAlert className={cn("size-3.5", filter.tone)} />,
       })),
   },
   {
@@ -143,6 +169,17 @@ export function filterProjects(
 
   return projects.filter((project) => {
     if (filters.health.length && !filters.health.includes(project.status)) return false;
+    if (filters.dependency.length) {
+      const summary = projectDependenciesOf(project.id, data.projects, data.projectDependencies, issuesByProject);
+      const matches = filters.dependency.some((bucket) =>
+        bucket === "blocked"
+          ? summary.isBlocked
+          : bucket === "blocking"
+            ? summary.activeBlocking.length > 0
+            : !summary.isBlocked
+      );
+      if (!matches) return false;
+    }
     if (!inList(filters.lead, project.lead_id)) return false;
     if (filters.contributor.length) {
       const ids = projectContributors(project.id, issuesByProject.get(project.id) ?? [], data.projectContributors).map(
@@ -177,6 +214,8 @@ function FilterKindIcon({ kind }: { kind: FilterKey }) {
   switch (kind) {
     case "health":
       return <ProjectStatusIcon status="on_track" />;
+    case "dependency":
+      return <OctagonAlert className="size-3.5 text-[#eb5757]" />;
     case "initiative":
       return <InitiativeIcon className="text-fg-muted" />;
     case "target":

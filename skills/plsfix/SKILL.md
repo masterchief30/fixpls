@@ -30,7 +30,8 @@ If the connected one fails with an authentication error, the token was probably 
 | Remove relations | `unlink_issues` | `fixpls unlink NET-12 NET-15` |
 | Add a label (admins) | `create_label` | `fixpls label Spec` |
 | Projects | `list_projects`, `get_project` | `fixpls projects`, `fixpls project "Billing"` |
-| Create or change a project | `create_project`, `update_project` | `fixpls create-project "Billing"`, `fixpls update-project "Billing" --status in_progress` |
+| Create or change a project | `create_project`, `update_project` | `fixpls create-project "Billing"`, `fixpls update-project "Billing" --status at_risk` |
+| Project dependencies | `link_projects`, `unlink_projects` | `fixpls link-projects "Auth" blocks "Billing"`, `fixpls unlink-projects "Auth" "Billing"` |
 | Put an issue in a project | `update_issue` with `project` | `fixpls update NET-12 --project "Billing"` |
 | Documents | `list_documents`, `get_document` | `fixpls docs [text]`, `fixpls doc "Launch plan"` |
 | Write a document | `create_document` | `fixpls create-doc "Launch plan" --project "Billing" --file plan.md` |
