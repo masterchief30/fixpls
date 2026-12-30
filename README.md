@@ -178,7 +178,8 @@ claude mcp add --transport http plsfix https://your-site/api/mcp --header "Autho
 Tools: `list_workspaces`, `get_workspace`, `list_issues`, `get_issue`, `create_issue`, `update_issue`, `add_comment`,
 `link_issues`, `unlink_issues`, `create_label`, `list_`, `get_`, `create_` and `update_` tools for projects, documents
 and initiatives, and `list_templates`, `get_template`, `create_template`, `update_template` and `delete_template` for
-issue, document and project templates. Issues are addressed by key, like `NET-12`; the rest by name, id or link.
+issue, document and project templates. Issues are addressed by key, like `NET-12`; the rest by name, id or link
+(Copy ID in the page menu, or read `id` from the list and get tools).
 There is no delete tool for issues, projects, documents or initiatives: agents archive issues with `update_issue`.
 
 ### Skill for agents

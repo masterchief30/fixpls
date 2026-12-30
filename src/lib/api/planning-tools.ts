@@ -853,7 +853,7 @@ export const PLANNING_TOOLS: Tool[] = [
       properties: {
         workspace: WORKSPACE_ARG,
         query: { type: "string", description: "Text to find in titles and content" },
-        project: { type: "string", description: "Only documents in this project" },
+        project: { type: "string", description: "Only documents in this project (name, id or link)" },
         initiative: { type: "string", description: "Only documents in this initiative" },
         limit: { type: "integer", minimum: 1, maximum: 200, description: "Default 50" },
         offset: { type: "integer", minimum: 0 },
@@ -950,7 +950,7 @@ export const PLANNING_TOOLS: Tool[] = [
         title: { type: "string", description: "A new title" },
         content: { type: "string", description: "Markdown. Replaces the current content." },
         version: { type: "integer", description: "The version the new content is based on. Required with `content`." },
-        project: { type: "string", description: 'Move it to this project, or "none"' },
+        project: { type: "string", description: 'Move it to this project (name, id or link), or "none"' },
         initiative: { type: "string", description: 'Move it to this initiative, or "none"' },
       },
       required: ["document"],

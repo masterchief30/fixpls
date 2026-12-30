@@ -56,7 +56,7 @@ For the CLI:
 
 - **Statuses, labels, components, owner companies and members differ per workspace.** Read them with `get_workspace` before you filter or write with them. Don't assume there is a status called "Done".
 - **Name the workspace** (its name or key) when the user belongs to several. An issue key already says which one.
-- **Projects, documents and initiatives go by name, id or link.** If two share a name, the error gives their ids.
+- **Projects, documents and initiatives go by name, id or link.** Copy a project's ID from its `···` menu, or read it from `list_projects`. If two share a name, the error gives their ids.
 - **An issue is in one project at most**, and a document in one project or one initiative. An initiative links any number of projects and issues; its progress counts both.
 - **Changing a document's text needs its `version`**, from `get_document`. If someone saved since, nothing is written: read it again and redo your change on top of theirs.
 - **Lists show open issues only** by default, 50 at a time and at most 200. Pass `state: all` (`--state all`) before concluding that something doesn't exist, and compare `total` with what you received.

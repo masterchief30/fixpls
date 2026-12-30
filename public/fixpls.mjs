@@ -24,9 +24,9 @@ Usage
   fixpls label <name> [--color <hex>]             Add a label to a workspace (admins)
 
   fixpls projects                                 List projects (unfinished ones by default)
-  fixpls project <name>                           A project with its overview, documents and issues
+  fixpls project <project>                        A project with its overview, documents and issues
   fixpls create-project <name>                    Create a project
-  fixpls update-project <name>                    Change a project
+  fixpls update-project <project>                 Change a project
   fixpls link-projects <project> <rel> <other>    rel: blocks, blocked_by
   fixpls unlink-projects <project> <other>        Remove the dependency between two projects
   fixpls docs [text]                              List or search documents
@@ -34,7 +34,7 @@ Usage
   fixpls create-doc <title>                       Write a document
   fixpls update-doc <title>                       Rename, move or rewrite a document
   fixpls initiatives                              List initiatives (unfinished ones by default)
-  fixpls initiative <name>                        An initiative with its projects and issues
+  fixpls initiative <initiative>                  An initiative with its projects and issues
   fixpls create-initiative <name>                 Create an initiative
   fixpls update-initiative <name>                 Change an initiative, or what it links
 
@@ -61,7 +61,7 @@ Options
       --owner <name>         Owner company of an issue, or an initiative's owner; "none" to clear an issue's owner
       --component <name>     Component of an issue or issue template, or "none"
   -l, --label <name>         Label; "none" for no label
-      --project <name>       Project of an issue or document; "none" to take it out
+      --project <project>    Project of an issue or document (name, id or link); "none" to take it out
       --parent <issue>       Parent issue; "none" to detach
       --due <date>           Due date as YYYY-MM-DD; "none" to clear
       --title <text>         New title or name (update)
@@ -84,14 +84,14 @@ Planning options
       --lead <who>           A project's lead
       --add-contributor <who>, --remove-contributor <who>
                              Contributors of a project, besides the people assigned to its issues; repeat for several
-      --add-blocked-by <name>, --remove-blocked-by <name>
-                             Prerequisite projects that must complete before this one; repeat for several
+      --add-blocked-by <project>, --remove-blocked-by <project>
+                             Prerequisite projects (name, id or link) that must complete before this one; repeat for several
       --start <date>         A project's start date
       --target <date>        Target date of a project or initiative
       --initiative <name>    Initiative of a document; "none" to take it out
       --version <n>          The version a document's new text is based on (update-doc)
-      --add-project <name>, --remove-project <name>, --add-issue <issue>, --remove-issue <issue>
-                             What an initiative links; repeat them for several
+      --add-project <project>, --remove-project <project>, --add-issue <issue>, --remove-issue <issue>
+                             What an initiative links; projects by name, id or link; repeat for several
 
 Projects use project health: on_track, at_risk or off_track; initiatives are planned, active or completed.
 An issue is a key like NET-12. Projects, documents and initiatives go by name, id or link. Create a token in plsfix under "API & agents" in your settings (your name at the bottom of the sidebar).
@@ -277,6 +277,7 @@ function printPlan(plan) {
   console.log(plan.name);
   if (plan.summary) console.log(plan.summary);
   const line = (label, value) => value && console.log(`${pad(label, 14)}${value}`);
+  line("ID", plan.id);
   line("Status", plan.status + (plan.blocked ? " (blocked)" : ""));
   line("Progress", `${progressText(plan.progress)} issues done`);
   line("Lead", plan.lead);
@@ -330,6 +331,7 @@ function printDocument(doc) {
   console.log(doc.title);
   const place = doc.project ? `project ${doc.project}` : doc.initiative ? `initiative ${doc.initiative}` : null;
   console.log([place, `version ${doc.version}`, `edited ${doc.updated_at.slice(0, 10)} by ${name(doc.updated_by) || "someone"}`].filter(Boolean).join(", "));
+  console.log(`ID    ${doc.id}`);
   console.log(doc.url);
   if (doc.content) console.log(`\n${doc.content}`);
 }
@@ -680,7 +682,10 @@ async function main() {
     }
     case "project":
     case "initiative": {
-      const args = { ...workspace, [command]: need(rest.length ? rest.join(" ") : undefined, "a name") };
+      const args = {
+        ...workspace,
+        [command]: need(rest.length ? rest.join(" ") : undefined, `a ${command} (name, id or link)`),
+      };
       return out(await call(creds, `get_${command}`, args), printPlan);
     }
     case "create-project":
@@ -692,7 +697,11 @@ async function main() {
     case "update-project":
     case "update-initiative": {
       const kind = command.slice("update-".length);
-      const args = { ...workspace, ...planFields(options), [kind]: need(rest.length ? rest.join(" ") : undefined, "a name") };
+      const args = {
+        ...workspace,
+        ...planFields(options),
+        [kind]: need(rest.length ? rest.join(" ") : undefined, `a ${kind} (name, id or link)`),
+      };
       if (options.title) args.name = options.title;
       return out(await call(creds, `update_${kind}`, args), printPlan);
     }
