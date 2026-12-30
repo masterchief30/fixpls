@@ -179,6 +179,7 @@ export function InitiativePage({
         <SubscribeButton kind="initiative" id={initiative.id} />
         <PageMenu
           label="Initiative actions"
+          id={initiative.id}
           query={`initiative=${initiative.id}`}
           name={initiative.name}
           deleteLabel={data.isAdmin ? "Delete initiative" : null}

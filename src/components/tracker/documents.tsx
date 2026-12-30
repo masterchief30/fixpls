@@ -140,6 +140,7 @@ export function DocumentPage({ document, isNew, nav }: { document: DocumentInfo;
         <SubscribeButton kind="document" id={document.id} />
         <PageMenu
           label="Document actions"
+          id={document.id}
           query={`document=${document.id}`}
           name={document.title}
           deleteLabel={canDelete ? "Delete document" : null}

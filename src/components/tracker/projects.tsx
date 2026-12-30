@@ -301,6 +301,7 @@ export function ProjectPage({
         <SubscribeButton kind="project" id={project.id} />
         <PageMenu
           label="Project actions"
+          id={project.id}
           query={`project=${project.id}`}
           name={project.name}
           deleteLabel={data.isAdmin ? "Delete project" : null}
@@ -570,12 +571,15 @@ export function PlanningFooter({ createdBy, createdAt, updatedAt }: { createdBy:
 /** The ··· menu of a project, initiative or document. */
 export function PageMenu({
   label,
+  id,
   query,
   name,
   deleteLabel,
   onDelete,
 }: {
   label: string;
+  /** The project, initiative or document id, for Copy ID. */
+  id: string;
   /** The page's part of the URL, e.g. "project=<id>". */
   query: string;
   name: string;
@@ -605,6 +609,9 @@ export function PageMenu({
           onClick={() => copy(`${window.location.origin}${window.location.pathname}?${query}`, "link")}
         >
           <Link2 className="size-3.5" /> Copy link
+        </DropdownMenuItem>
+        <DropdownMenuItem className="gap-2 text-[13px]" onClick={() => copy(id, "ID")}>
+          <Copy className="size-3.5" /> Copy ID
         </DropdownMenuItem>
         <DropdownMenuItem className="gap-2 text-[13px]" onClick={() => copy(name, "name")}>
           <Copy className="size-3.5" /> Copy name
