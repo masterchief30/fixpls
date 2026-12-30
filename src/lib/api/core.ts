@@ -13,6 +13,7 @@ import {
   type ActivityLog,
   type Category,
   type Comment,
+  type Company,
   type Component,
   type Item,
   type ItemRelation,
@@ -154,6 +155,7 @@ export interface Workspace extends WorkspaceRef {
   statuses: string[];
   labels: Category[];
   components: Component[];
+  companies: Company[];
   projects: ProjectRef[];
   members: Member[];
 }
@@ -208,10 +210,11 @@ export function pickWorkspace(all: WorkspaceRef[], ref: string | undefined): Wor
 
 export async function loadWorkspace(ctx: ToolContext, ref: WorkspaceRef): Promise<Workspace> {
   const db = ctx.supabase;
-  const [statuses, labels, components, projects, memberships] = await Promise.all([
+  const [statuses, labels, components, companies, projects, memberships] = await Promise.all([
     db.from("statuses").select("name").eq("workspace_id", ref.id).order("sort_order"),
     db.from("categories").select("*").eq("workspace_id", ref.id).order("name"),
     db.from("components").select("*").eq("workspace_id", ref.id).order("name"),
+    db.from("companies").select("*").eq("workspace_id", ref.id).order("name"),
     db.from("projects").select("id, name, status").eq("workspace_id", ref.id).order("name"),
     db.from("workspace_members").select("user_id, role").eq("workspace_id", ref.id),
   ]);
@@ -234,7 +237,8 @@ export async function loadWorkspace(ctx: ToolContext, ref: WorkspaceRef): Promis
     ...ref,
     statuses: statusNames.length > 0 ? statusNames : DEFAULT_ITEM_STATUSES,
     labels: check(labels, "Couldn't load labels") as Category[],
-    components: (components.data ?? []) as Component[],
+    components: check(components, "Couldn't load components") as Component[],
+    companies: check(companies, "Couldn't load owner companies") as Company[],
     projects: (projects.data ?? []) as ProjectRef[],
     members: memberRows.map((m) => ({ ...m, profile: profiles.find((p) => p?.id === m.user_id) ?? null })),
   };
@@ -291,6 +295,15 @@ export function findComponent(ws: Workspace, ref: string) {
   if (!found) {
     const names = ws.components.map((component) => component.name).join(", ") || "none yet";
     throw new ToolError(`No component "${ref}". Components: ${names}`);
+  }
+  return found;
+}
+
+export function findOwnerCompany(ws: Workspace, ref: string) {
+  const found = ws.companies.find((company) => company.name.toLowerCase() === ref.toLowerCase() || company.id === ref);
+  if (!found) {
+    const names = ws.companies.map((company) => company.name).join(", ") || "none yet";
+    throw new ToolError(`No owner "${ref}". Owners: ${names}`);
   }
   return found;
 }
@@ -395,7 +408,9 @@ export function summarize(ws: Workspace, item: Item, parents: Map<string, ItemBr
     status: item.status,
     priority: item.priority ? priorityLabel(item.priority) : null,
     assignee: personLabel(ws, item.assignee_id),
+    owner: ws.companies.find((company) => company.id === item.owner_company_id)?.name,
     label: ws.labels.find((label) => label.id === item.category_id)?.name,
+    component: ws.components.find((component) => component.id === item.component_id)?.name,
     project: ws.projects.find((project) => project.id === item.project_id)?.name,
     due_date: item.due_date,
     parent: parent ? keyOf(ws, parent.item_number) : null,
@@ -427,7 +442,6 @@ export async function describeIssue(ctx: ToolContext, ws: Workspace, item: Item,
     url: urlOf(ctx, ws, item.item_number),
     workspace: ws.name,
     done: isDoneStatus(item.status),
-    component: ws.components.find((component) => component.id === item.component_id)?.name,
     parent: parent ? brief(parent) : null,
     reporter:
       item.reporter_name || item.reporter_email || item.reporter_source
@@ -463,7 +477,7 @@ export async function describeIssue(ctx: ToolContext, ws: Workspace, item: Item,
 }
 
 export type ItemPatch = Partial<
-  Pick<Item, "title" | "description" | "status" | "priority" | "assignee_id" | "category_id" | "project_id" | "parent_id" | "due_date" | "archived_at" | "reporter_name" | "reporter_email" | "reporter_source">
+  Pick<Item, "title" | "description" | "status" | "priority" | "assignee_id" | "category_id" | "component_id" | "owner_company_id" | "project_id" | "parent_id" | "due_date" | "archived_at" | "reporter_name" | "reporter_email" | "reporter_source">
 >;
 export type Change = [ActivityLog["action_type"], string | null, string | null];
 
@@ -487,6 +501,14 @@ export function describeChanges(ws: Workspace, before: Item, patch: ItemPatch, p
   }
   if (changed("assignee_id")) changes.push(["assignee_change", person(before.assignee_id), person(patch.assignee_id)]);
   if (changed("category_id")) changes.push(["category_change", labelName(before.category_id), labelName(patch.category_id)]);
+  if (changed("component_id")) {
+    const name = (id: string | null | undefined) => ws.components.find((component) => component.id === id)?.name ?? "None";
+    changes.push(["component_change", name(before.component_id), name(patch.component_id)]);
+  }
+  if (changed("owner_company_id")) {
+    const name = (id: string | null | undefined) => ws.companies.find((company) => company.id === id)?.name ?? "None";
+    changes.push(["owner_company_change", name(before.owner_company_id), name(patch.owner_company_id)]);
+  }
   if (changed("parent_id")) changes.push(["parent_change", parentKey(before.parent_id), parentKey(patch.parent_id)]);
   if (changed("project_id")) {
     const name = (id: string | null | undefined) => ws.projects.find((project) => project.id === id)?.name ?? null;
@@ -543,6 +565,12 @@ export async function readIssueFields(ctx: ToolContext, ws: Workspace, args: Arg
 
   const label = clearableText(args, "label");
   if (label !== undefined) patch.category_id = label === null ? null : findLabel(ws, label).id;
+
+  const component = clearableText(args, "component");
+  if (component !== undefined) patch.component_id = component === null ? null : findComponent(ws, component).id;
+
+  const owner = clearableText(args, "owner");
+  if (owner !== undefined) patch.owner_company_id = owner === null ? null : findOwnerCompany(ws, owner).id;
 
   const project = clearableText(args, "project");
   if (project !== undefined) patch.project_id = project === null ? null : findProject(ws, project).id;

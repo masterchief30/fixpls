@@ -33,6 +33,7 @@ If the connected one fails with an authentication error, the token was probably 
 | Create or change a project | `create_project`, `update_project` | `fixpls create-project "Billing"`, `fixpls update-project "Billing" --status at_risk` |
 | Project dependencies | `link_projects`, `unlink_projects` | `fixpls link-projects "Auth" blocks "Billing"`, `fixpls unlink-projects "Auth" "Billing"` |
 | Put an issue in a project | `update_issue` with `project` | `fixpls update NET-12 --project "Billing"` |
+| Set an issue's owner or component | `update_issue` with `owner` / `component` | `fixpls update NET-12 --owner "Acme" --component "Billing"` |
 | Documents | `list_documents`, `get_document` | `fixpls docs [text]`, `fixpls doc "Launch plan"` |
 | Write a document | `create_document` | `fixpls create-doc "Launch plan" --project "Billing" --file plan.md` |
 | Rewrite a document | `update_document` | `fixpls update-doc "Launch plan" --file plan.md --version 3` |
@@ -53,7 +54,7 @@ For the CLI:
 
 ## How it behaves
 
-- **Statuses, labels and members differ per workspace.** Read them with `get_workspace` before you filter or write with them. Don't assume there is a status called "Done".
+- **Statuses, labels, components, owner companies and members differ per workspace.** Read them with `get_workspace` before you filter or write with them. Don't assume there is a status called "Done".
 - **Name the workspace** (its name or key) when the user belongs to several. An issue key already says which one.
 - **Projects, documents and initiatives go by name, id or link.** If two share a name, the error gives their ids.
 - **An issue is in one project at most**, and a document in one project or one initiative. An initiative links any number of projects and issues; its progress counts both.
@@ -63,11 +64,11 @@ For the CLI:
 - **`list_projects` and `list_initiatives` show unfinished ones only** by default. `state: all` shows the rest.
 - **A new description replaces the whole old one.** Read the current one, edit it, and send all of it back. To add a note, comment instead.
 - **A project's contributors** are the people assigned to its issues, plus anyone added with `add_contributors` (`--add-contributor`). Removing someone only undoes the second.
-- **`none` clears** the assignee, label, project, parent, due date, lead, owner and other dates.
-- **An issue has one label.** Setting another replaces it.
+- **`none` clears** the assignee, issue owner, component, label, project, parent, due date, lead, initiative owner and other dates.
+- **An issue has one label, one owner company and one component.** Setting another replaces it. Owner is separate from assignee: `owner` is a company from `get_workspace`, while `assignee` is a member.
 - **`duplicate_of` also closes** the first issue, if the workspace has a status for that.
 - **Nothing can be deleted.** Archive an issue with `update_issue` and `archived: true` (`fixpls update NET-12 --archive`); `false` (`--restore`) brings it back. Projects, documents and initiatives can only be deleted in the app.
-- **Components are read-only** here, apart from an issue template's default component. They can only be set on issues in the app.
+- **Issue owner and component** are read with `get_issue`, filtered in `list_issues` with `owner` and `component`, and set or cleared with `update_issue`. Components themselves are managed in the app and shown by `get_workspace`.
 
 ## Templates
 

@@ -8,9 +8,11 @@ import {
   clearableText,
   compact,
   describeIssue,
+  findComponent,
   findIssue,
   findLabel,
   findMember,
+  findOwnerCompany,
   findProject,
   findStatus,
   has,
@@ -80,7 +82,7 @@ const ISSUE_TOOLS: Tool[] = [
     name: "get_workspace",
     title: "Get workspace",
     description:
-      "A workspace's statuses, labels, components, open projects and members: the values that list_issues, create_issue and update_issue accept.",
+      "A workspace's statuses, labels, components, owner companies, open projects and members: the values that list_issues, create_issue and update_issue accept.",
     inputSchema: { type: "object", properties: { workspace: WORKSPACE_ARG } },
     readOnly: true,
     run: async (ctx, args) => {
@@ -95,6 +97,7 @@ const ISSUE_TOOLS: Tool[] = [
         priorities: ["urgent", "high", "medium", "low", "none"],
         labels: ws.labels.map((label) => label.name),
         components: ws.components.map((component) => component.name),
+        owners: ws.companies.map((company) => company.name),
         projects: ws.projects.filter((project) => !isClosedProject(project.status)).map((project) => project.name),
         members: ws.members.map((m) =>
           compact({ name: m.profile?.full_name, email: m.profile?.email, role: m.role, you: m.user_id === ctx.userId || null })
@@ -123,6 +126,8 @@ const ISSUE_TOOLS: Tool[] = [
           anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }],
         },
         assignee: { type: "string", description: '"me", "none", or a member\'s email or name' },
+        owner: { type: "string", description: 'An owner company name or id, or "none"' },
+        component: { type: "string", description: 'A component name or id, or "none"' },
         label: { type: "string", description: 'A label name, or "none"' },
         priority: PRIORITY_ARG,
         project: { type: "string", description: 'Only issues in this project (a name, id or link), or "none"' },
@@ -160,6 +165,14 @@ const ISSUE_TOOLS: Tool[] = [
       const assignee = clearableText(args, "assignee");
       if (assignee === null) query = query.is("assignee_id", null);
       else if (assignee) query = query.eq("assignee_id", findMember(ctx, ws, assignee));
+
+      const owner = clearableText(args, "owner");
+      if (owner === null) query = query.is("owner_company_id", null);
+      else if (owner) query = query.eq("owner_company_id", findOwnerCompany(ws, owner).id);
+
+      const component = clearableText(args, "component");
+      if (component === null) query = query.is("component_id", null);
+      else if (component) query = query.eq("component_id", findComponent(ws, component).id);
 
       const label = clearableText(args, "label");
       if (label === null) query = query.is("category_id", null);
@@ -238,6 +251,8 @@ const ISSUE_TOOLS: Tool[] = [
         status: { type: "string", description: "Defaults to the workspace's first open status" },
         priority: PRIORITY_ARG,
         assignee: { type: "string", description: '"me", or a member\'s email or name' },
+        owner: { type: "string", description: "An owner company name or id (see get_workspace)" },
+        component: { type: "string", description: "A component name or id (see get_workspace)" },
         label: { type: "string", description: "A label name (see get_workspace)" },
         project: PROJECT_ARG,
         parent: { type: "string", description: "Key of the issue this is a sub-issue of" },
@@ -262,11 +277,14 @@ const ISSUE_TOOLS: Tool[] = [
         if (!has(args, "label") && template.category_id && ws.labels.some((label) => label.id === template.category_id)) {
           fields.category_id = template.category_id;
         }
+        if (
+          !has(args, "component") &&
+          template.component_id &&
+          ws.components.some((component) => component.id === template.component_id)
+        ) {
+          fields.component_id = template.component_id;
+        }
       }
-      const componentId =
-        template?.component_id && ws.components.some((component) => component.id === template.component_id)
-          ? template.component_id
-          : null;
       const description = has(args, "description") ? optionalText(args, "description") ?? null : template?.description ?? null;
       const me = ws.members.find((m) => m.user_id === ctx.userId)?.profile;
       const { data, error } = await ctx.supabase
@@ -277,7 +295,6 @@ const ISSUE_TOOLS: Tool[] = [
           description,
           created_by: ctx.userId,
           ...fields,
-          ...(componentId ? { component_id: componentId } : {}),
           ...reporterForNew(fields, me),
           status: fields.status ?? ws.statuses.find((name) => !isDoneStatus(name)) ?? ws.statuses[0],
         })
@@ -294,7 +311,7 @@ const ISSUE_TOOLS: Tool[] = [
     title: "Update issue",
     description:
       "Changes an issue. Only the fields you pass change. `description` replaces the whole description, so read it with " +
-      'get_issue first when editing. Clear assignee, label, project, parent, due_date or a reporter field with "none".',
+      'get_issue first when editing. Clear assignee, owner, component, label, project, parent, due_date or a reporter field with "none".',
     inputSchema: {
       type: "object",
       properties: {
@@ -305,6 +322,8 @@ const ISSUE_TOOLS: Tool[] = [
         status: { type: "string", description: "A status name (see get_workspace)" },
         priority: PRIORITY_ARG,
         assignee: { type: "string", description: '"me", "none", or a member\'s email or name' },
+        owner: { type: "string", description: 'An owner company name or id, or "none"' },
+        component: { type: "string", description: 'A component name or id, or "none"' },
         label: { type: "string", description: 'A label name, or "none"' },
         project: { type: "string", description: 'Project name, id or link, or "none"' },
         parent: { type: "string", description: 'Key of the parent issue, or "none"' },

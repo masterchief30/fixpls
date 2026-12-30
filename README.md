@@ -5,7 +5,7 @@ A Linear-inspired client portal for tracking bugs, feedback, and feature request
 ## Features
 
 - **Workspaces** — Shared spaces between your team and a client's team
-- **Items** — Bug reports, feedback, and feature requests with status, category, assignee, and description
+- **Items** — Bug reports, feedback, and feature requests with status, category, assignee, owner company, component, and description
 - **Comment Threads** — Time-ordered storyboard of comments and activity (status changes, category changes, assignee changes)
 - **Realtime** — New comments, status changes, and items appear live without refresh via Supabase Realtime
 - **Minimal Design** — Clean, monochrome UI inspired by Linear and Height
@@ -206,8 +206,9 @@ fixpls login --url https://your-site --token fpk_…
 
 ```bash
 fixpls list --assignee me
+fixpls list --owner "Acme" --component "Billing"
 fixpls create "Spec: CSV export" --label Spec --file spec.md
-fixpls update NET-12 --status "In progress"
+fixpls update NET-12 --status "In progress" --owner "Acme" --component "Billing"
 fixpls show NET-12 --json
 fixpls create-doc "Launch plan" --project "Billing" --file plan.md
 fixpls create-doc "Spec" --template "Spec" --project "Billing"

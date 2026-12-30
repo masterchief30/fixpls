@@ -58,6 +58,8 @@ Options
   -s, --status <name>        Status (create, update); repeat it to filter by several (list)
   -p, --priority <level>     urgent, high, medium, low or none
   -a, --assignee <who>       "me", an email or a name; "none" for unassigned
+      --owner <name>         Owner company of an issue, or an initiative's owner; "none" to clear an issue's owner
+      --component <name>     Component of an issue or issue template, or "none"
   -l, --label <name>         Label; "none" for no label
       --project <name>       Project of an issue or document; "none" to take it out
       --parent <issue>       Parent issue; "none" to detach
@@ -70,7 +72,6 @@ Options
       --limit <n>            How many issues to list (default 50)
       --no-comments          Leave comments out (show)
       --template <name>      Fill defaults from a template (create, create-doc, create-project)
-      --component <name>     Component of an issue template, or "none"
 
 Template options
       --kind <kind>          issue, document or project
@@ -85,7 +86,6 @@ Planning options
                              Contributors of a project, besides the people assigned to its issues; repeat for several
       --add-blocked-by <name>, --remove-blocked-by <name>
                              Prerequisite projects that must complete before this one; repeat for several
-      --owner <who>          An initiative's owner
       --start <date>         A project's start date
       --target <date>        Target date of a project or initiative
       --initiative <name>    Initiative of a document; "none" to take it out
@@ -194,7 +194,9 @@ function printIssues(result) {
   for (const issue of result.issues) {
     const extras = [
       issue.assignee && `@${name(issue.assignee)}`,
+      issue.owner && `owner ${issue.owner}`,
       issue.label && `[${issue.label}]`,
+      issue.component && `component ${issue.component}`,
       issue.due_date && `due ${issue.due_date}`,
       issue.project && `project ${issue.project}`,
       issue.parent && `in ${issue.parent}`,
@@ -212,6 +214,7 @@ function printIssue(issue) {
   line("Status", issue.status + (issue.archived ? " (archived)" : ""));
   line("Priority", issue.priority);
   line("Assignee", issue.assignee);
+  line("Owner", issue.owner);
   line("Label", issue.label);
   line("Component", issue.component);
   line("Project", issue.project);
@@ -240,6 +243,7 @@ function printWorkspace(ws) {
   console.log(`Statuses    ${ws.statuses.map((status) => status.name).join(", ")}`);
   console.log(`Labels      ${ws.labels.join(", ") || "none"}`);
   if (ws.components.length) console.log(`Components  ${ws.components.join(", ")}`);
+  if (ws.owners?.length) console.log(`Owners      ${ws.owners.join(", ")}`);
   if (ws.projects?.length) console.log(`Projects    ${ws.projects.join(", ")}`);
   console.log("Members");
   for (const member of ws.members) {
@@ -438,6 +442,8 @@ function issueFields(options) {
     status: options.status?.[0],
     priority: options.priority,
     assignee: options.assignee,
+    owner: options.owner,
+    component: options.component,
     label: options.label,
     project: options.project,
     parent: options.parent,
